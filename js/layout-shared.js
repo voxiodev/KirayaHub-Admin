@@ -3466,6 +3466,9 @@ function renderApp() {
   if (typeof window.afterPageRender === "function") {
     window.afterPageRender();
   }
+  if (window.khPwaInstall && typeof window.khPwaInstall.refreshUi === "function") {
+    window.khPwaInstall.refreshUi();
+  }
   reapplyActiveButtonLoaders();
   syncTopbarLoadingBar();
 

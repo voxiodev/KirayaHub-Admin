@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "KirayaHub — Property & Rent Manager",
+  "short_name": "KirayaHub",
+  "description": "KirayaHub Admin Control Panel for managing properties, flats, utility billing, tenant KYC, and UPI QR receipts.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#007BFF",
+  "background_color": "#070d19",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
