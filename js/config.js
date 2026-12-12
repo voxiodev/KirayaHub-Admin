@@ -44,7 +44,6 @@ const FIREBASE_COLLECTIONS = {
   UTR_PAYMENTS: "utr_payments",
   MAINTENANCE_TICKETS: "maintenanceTickets",
   MAINTENANCE_EXPENSES: "maintenanceExpenses",
-  APP_LINKS: "app_links",
   CHAT_ROOMS: "private_chat_rooms",
 };
 
@@ -277,29 +276,6 @@ const EMPTY_RESET_CHECKLIST = {
   subMeterSealStatus: "Not Applicable",
   wallPaintAndTaps: "Fresh / Good Condition",
   remarks: "",
-};
-
-const DEFAULT_APP_LINKS = {
-  android: {
-    id: "android",
-    platform: "android",
-    title: "KirayaHub Tenant App (Android)",
-    subtitle: "Direct APK or Google Play portal link for tenants",
-    downloadUrl: "",
-    version: "v1.0.0",
-    updatedAt: "",
-    updatedBy: "Admin",
-  },
-  ios: {
-    id: "ios",
-    platform: "ios",
-    title: "KirayaHub Web & iOS Portal",
-    subtitle: "App Store or Progressive Web Portal link for tenants",
-    downloadUrl: "",
-    version: "v1.0.0",
-    updatedAt: "",
-    updatedBy: "Admin",
-  },
 };
 
 const DEFAULT_MEDIA_SLOT_LABELS = [
@@ -702,12 +678,6 @@ const state = {
     contactScopeKey: "all",
     contactDraft: { name: "", phone: "", email: "", secondaryPhone: "", address: "" },
     contactSaving: false,
-    appLinks: {
-      android: { ...DEFAULT_APP_LINKS.android },
-      ios: { ...DEFAULT_APP_LINKS.ios },
-    },
-    editingAppPlatform: null,
-    appSavingPlatform: "",
   },
   landFd: {
     activeTab: getUrlSearchParam("tab") === "fd" ? "fd" : "land",
@@ -767,7 +737,6 @@ const state = {
   unsubBackground: null,
   unsubAdminNotifs: null,
   unsubAdminMedia: null,
-  unsubAdminApps: null,
   unsubAdminUtr: null,
   unsubAdminTickets: null,
   unsubAdminMaintExpenses: null,

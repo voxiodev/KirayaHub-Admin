@@ -5116,17 +5116,6 @@ function buildDriveImageCandidateUrls(fileId, rawUrl = "") {
   return candidates;
 }
 
-function normalizeAppLinkUrl(rawUrl) {
-  const trimmed = String(rawUrl || "").trim();
-  if (!trimmed) return "";
-  if (/^(javascript|data|vbscript):/i.test(trimmed)) return "";
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(trimmed)) {
-    return `https://${trimmed}`;
-  }
-  return "";
-}
-
 function buildSheetRowPayloadNoJson(obj) {
   if (!obj || typeof obj !== "object") return {};
   const forbidden = new Set([

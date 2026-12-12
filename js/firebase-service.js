@@ -18,7 +18,6 @@ const KH_SESSION_CACHE_KEYS = {
   UTR_SHEET: "kh_swr_utr_sheet_v1",
   TICKETS: "kh_swr_tickets_v1",
   MAINT_EXPENSES: "kh_swr_maint_exp_v1",
-  APP_LINKS: "kh_swr_app_links_v1",
   LAND_FD: "kh_swr_land_fd_v1",
 };
 
@@ -108,8 +107,6 @@ function hydrateFirebaseStateFromSessionCache() {
     if (Array.isArray(cTickets)) { ap.tickets = cTickets; status.hasAdminPanel = true; }
     const cMaintExp = khSessionCacheRead(KH_SESSION_CACHE_KEYS.MAINT_EXPENSES, null);
     if (Array.isArray(cMaintExp)) { ap.maintenanceExpenses = cMaintExp; status.hasAdminPanel = true; }
-    const cAppLinks = khSessionCacheRead(KH_SESSION_CACHE_KEYS.APP_LINKS, null);
-    if (cAppLinks && typeof cAppLinks === "object") { ap.appLinks = { ...ap.appLinks, ...cAppLinks }; status.hasAdminPanel = true; }
   }
 
   if (state.landFd) {
@@ -2075,68 +2072,6 @@ function subscribeFirebaseMediaVerification({ onGlobalUpdate, onRentersUpdate, o
       try { if (typeof u === "function") u(); } catch {}
     }
   };
-}
-
-function subscribeFirebaseAppLinks(onUpdate) {
-  const db = getFirebaseDb();
-  if (!db) return null;
-  try {
-    return onSnapshot(
-      collection(db, FIREBASE_COLLECTIONS.APP_LINKS),
-      (snap) => {
-        const next = {
-          android: { ...DEFAULT_APP_LINKS.android },
-          ios: { ...DEFAULT_APP_LINKS.ios },
-        };
-        snap.docs.forEach((d) => {
-          const key = String(d.id || "").toLowerCase();
-          if (key !== "android" && key !== "ios") return;
-          const data = d.data() || {};
-          next[key] = {
-            ...next[key],
-            title: String(data.title || next[key].title),
-            subtitle: String(data.subtitle || next[key].subtitle),
-            downloadUrl: String(data.downloadUrl || "").trim(),
-            version: String(data.version || next[key].version),
-            updatedAt: String(data.updatedAt || ""),
-            updatedBy: String(data.updatedBy || "Admin"),
-          };
-        });
-        khSessionCacheWrite(KH_SESSION_CACHE_KEYS.APP_LINKS, next);
-        onUpdate(next);
-      },
-      () => {}
-    );
-  } catch {
-    return null;
-  }
-}
-
-async function saveFirebaseAppLink(platform, data) {
-  const key = platform === "ios" ? "ios" : "android";
-  const db = getFirebaseDb();
-  const nowMs = Date.now();
-  const base = DEFAULT_APP_LINKS[key];
-  const payload = {
-    id: key,
-    platform: key,
-    title: String(data.title || base.title).trim(),
-    subtitle: String(data.subtitle || base.subtitle).trim(),
-    downloadUrl: normalizeAppLinkUrl(data.downloadUrl),
-    version: String(data.version || base.version).trim() || "v1.0.0",
-    updatedAt: getISTIsoTimestamp(nowMs),
-    updatedBy: String(state.session?.name || "Admin"),
-  };
-  if (db) {
-    try {
-      await setDoc(
-        doc(db, FIREBASE_COLLECTIONS.APP_LINKS, key),
-        { ...payload, updatedAtServer: serverTimestamp() },
-        { merge: true }
-      );
-    } catch {}
-  }
-  return payload;
 }
 
 function subscribeFirebaseUtrPayments(onUpdate) {

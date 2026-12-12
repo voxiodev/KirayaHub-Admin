@@ -154,6 +154,17 @@ test("Install App card uses Canvas PNG icon (no broken root paths) and auto-hide
   assert.match(pwaSrc, /querySelectorAll\('\[data-testid="ap-app-card-pwa"\]'\)/);
   assert.match(pwaSrc, /card\.style\.display = showInstallCard \? "" : "none"/);
   assert.match(pwaSrc, /addEventListener\("appinstalled"/);
+
+  // Deleted Tenant Android & iOS/Web app-link cards and functions stay permanently removed
+  const bootstrapSrc = fs.readFileSync(path.join(ROOT, "js", "app-bootstrap.js"), "utf8");
+  const firebaseSrc = fs.readFileSync(path.join(ROOT, "js", "firebase-service.js"), "utf8");
+  const configSrc = fs.readFileSync(path.join(ROOT, "js", "config.js"), "utf8");
+  const utilsSrc = fs.readFileSync(path.join(ROOT, "js", "utils.js"), "utf8");
+  assert.doesNotMatch(alertsSrc, /ap-app-card-android|ap-app-card-ios|data-ap-edit-app|data-ap-app-form/);
+  assert.doesNotMatch(bootstrapSrc, /subscribeFirebaseAppLinks|saveFirebaseAppLink|data-ap-edit-app|data-ap-app-form|unsubAdminApps/);
+  assert.doesNotMatch(firebaseSrc, /subscribeFirebaseAppLinks|saveFirebaseAppLink|KH_SESSION_CACHE_KEYS\.APP_LINKS/);
+  assert.doesNotMatch(configSrc, /DEFAULT_APP_LINKS|APP_LINKS:|editingAppPlatform|unsubAdminApps/);
+  assert.doesNotMatch(utilsSrc, /function normalizeAppLinkUrl/);
 });
 
 test("service-worker.js uses relative ./ paths, Network-First with skipWaiting & clients.claim, and auto-updates installed apps", () => {

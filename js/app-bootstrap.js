@@ -126,7 +126,7 @@ function stopSessionMonitors() {
   khSingleDeviceSession.unsubscribe();
   const unsubKeys = [
     "unsubSession", "unsubUserBlock", "unsubRenterDocs", "unsubAdminNotifs",
-    "unsubAdminMedia", "unsubAdminApps", "unsubAdminUtr", "unsubAdminTickets", "unsubAdminMaintExpenses",
+    "unsubAdminMedia", "unsubAdminUtr", "unsubAdminTickets", "unsubAdminMaintExpenses",
   ];
   for (const k of unsubKeys) {
     if (state[k]) { try { state[k](); } catch {} state[k] = null; }
@@ -400,11 +400,6 @@ async function startSessionMonitors() {
     const fallbackBox = host ? host.querySelector("[data-chat-img-fallback], [data-zoom-img-fallback]") : null;
     if (fallbackBox) fallbackBox.classList.remove("hidden");
   };
-  state.unsubAdminApps = subscribeFirebaseAppLinks((links) => {
-    const prevSnap = serializeForChangeCheck(state.adminPanel.appLinks);
-    state.adminPanel.appLinks = links;
-    if (state.currentPage === "alerts" && hasSerializedDataChanged(prevSnap, links)) renderApp();
-  });
   state.privateChat.unsubChatRooms = subscribeFirebasePrivateChatRooms();
   loadAdminPanelSheetData("all", true).catch(() => {});
   if (state.driveMonitorEnabled) {
@@ -1189,13 +1184,6 @@ document.addEventListener("click", async (e) => {
     if (apDelTicketBtn) {
       const ticket = (state.adminPanel.tickets || []).find((x) => x.id === apDelTicketBtn.getAttribute("data-ap-delete-ticket"));
       if (ticket) openDeleteConfirmModal({ kind: "admin_ticket", title: "Permanently Delete Maintenance Ticket?", detail: "This will permanently remove the ticket, its linked repair expense (if any), and its Google Drive issue photo from Firebase.", ticketId: ticket.id, ticket, summaryRows: [{ label: "Issue", value: ticket.title || "Maintenance Request" }, { label: "Unit / Tenant", value: [ticket.propertyName, ticket.flatName, ticket.renterName].filter(Boolean).join(" · ") || "General" }] });
-      return;
-    }
-    const apEditAppBtn = target.closest("[data-ap-edit-app]");
-    if (apEditAppBtn) {
-      const plat = apEditAppBtn.getAttribute("data-ap-edit-app") || "";
-      state.adminPanel.editingAppPlatform = !plat || state.adminPanel.editingAppPlatform === plat ? null : plat;
-      renderApp();
       return;
     }
     const histEditBtn = target.closest("[data-history-edit-bill]");
@@ -2830,13 +2818,6 @@ document.addEventListener("submit", async (e) => {
           showToast("Contact information saved to Google Sheets.");
         } else showToast(res.error || "Saved locally; check Google Apps Script deployment.");
       } finally { state.adminPanel.contactSaving = false; renderApp(); }
-      return;
-    }
-    const appPlatform = form.getAttribute("data-ap-app-form");
-    if (appPlatform === "android" || appPlatform === "ios") {
-      const saved = await saveFirebaseAppLink(appPlatform, { title: String(document.getElementById(`kh-ap-app-title-${appPlatform}`)?.value || "").trim(), version: String(document.getElementById(`kh-ap-app-ver-${appPlatform}`)?.value || "").trim(), subtitle: String(document.getElementById(`kh-ap-app-sub-${appPlatform}`)?.value || "").trim(), downloadUrl: String(document.getElementById(`kh-ap-app-url-${appPlatform}`)?.value || "").trim() });
-      state.adminPanel.appLinks[appPlatform] = saved; state.adminPanel.editingAppPlatform = null; renderApp();
-      showToast(`${appPlatform === "android" ? "Android" : "iOS / Web"} app link saved to Firebase.`);
       return;
     }
     if (form.id === "kh-calc-form" && state.calcDraft && state.selectedFlatId) {
