@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "KirayaHub — Property & Rent Manager",
+  "name": "KirayaHub",
   "short_name": "KirayaHub",
   "description": "KirayaHub Admin Control Panel for managing properties, flats, utility billing, tenant KYC, and UPI QR receipts.",
   "start_url": "/",

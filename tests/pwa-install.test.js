@@ -29,12 +29,13 @@ function loadPwaHelpers() {
 test("manifest.json meets W3C & Chromium PWA installability requirements with separate any/maskable icons", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.id, "/");
+  assert.equal(manifest.name, "KirayaHub");
+  assert.equal(manifest.short_name, "KirayaHub");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.prefer_related_applications, false, "prefer_related_applications must be false for Android WebAPK install");
   assert.ok(Array.isArray(manifest.display_override) && manifest.display_override.includes("standalone"));
-  assert.ok(manifest.name && manifest.name.length >= 4);
   assert.ok(manifest.short_name && manifest.short_name.length <= 12, "short_name must be <= 12 chars");
   assert.ok(manifest.theme_color);
   assert.ok(manifest.background_color);
@@ -78,10 +79,10 @@ test("all 6 HTML entry pages wire credentialed manifest, early beforeinstallprom
     assert.match(html, /<meta name="theme-color" content="#007BFF" \/>/, `${page} missing theme-color`);
     assert.match(html, /<script src="\.\/js\/pwa-install\.js"><\/script>/, `${page} missing pwa-install.js`);
   }
-  cp.execFileSync(process.execPath, ["--check", path.join(ROOT, "sw.js")]);
+  cp.execFileSync(process.execPath, ["--check", path.join(ROOT, "service-worker.js")]);
 });
 
-test("PWA install suggestion logic detects platform, standalone mode, dismissal TTL, and guide steps accurately", () => {
+test("PWA install suggestion logic detects platform, standalone mode, auto-hide card rule, dismissal TTL, and guide steps accurately", () => {
   const ctx = loadPwaHelpers();
 
   assert.equal(ctx.detectPwaPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)"), "ios");
@@ -96,12 +97,17 @@ test("PWA install suggestion logic detects platform, standalone mode, dismissal 
   assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: false, dismissedUntilMs: 5000, nowMs: 1000 }), false);
   assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: false, dismissedUntilMs: 500, nowMs: 1000 }), true);
 
+  // Auto-hide install card when running as installed / standalone app
+  assert.equal(ctx.shouldShowPwaInstallCard({ isInstalled: true }), false);
+  assert.equal(ctx.shouldShowPwaInstallCard({ isInstalled: false }), true);
+
   assert.equal(ctx.resolvePwaInstallActionMode({ hasDeferredPrompt: true, platform: "android" }), "native-prompt");
   assert.equal(ctx.resolvePwaInstallActionMode({ hasDeferredPrompt: false, platform: "ios" }), "ios-guide");
   assert.equal(ctx.resolvePwaInstallActionMode({ hasDeferredPrompt: false, platform: "desktop" }), "browser-guide");
 
   const iosGuide = ctx.buildPwaInstallGuideSteps("ios");
   assert.match(iosGuide.title, /iPhone \/ iPad/);
+  assert.ok(iosGuide.steps.some((s) => s.includes("Share")));
   assert.ok(iosGuide.steps.some((s) => s.includes("Add to Home Screen")));
 
   const iframeGuide = ctx.buildPwaInstallGuideSteps("android", { isEmbeddedIframe: true });
@@ -109,21 +115,25 @@ test("PWA install suggestion logic detects platform, standalone mode, dismissal 
   assert.match(iframeGuide.title, /Open Direct Site to Install App/);
 });
 
-test("Install App button is removed from top header and placed inside App & Links tab", () => {
+test("Install App card lives inside App & Links tab and auto-hides completely in standalone/installed mode", () => {
   const layoutSrc = fs.readFileSync(path.join(ROOT, "js", "layout-shared.js"), "utf8");
   const alertsSrc = fs.readFileSync(path.join(ROOT, "js", "page-alerts.js"), "utf8");
+  const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
 
   assert.doesNotMatch(layoutSrc, /data-testid="pwa-header-install-btn"/);
   assert.match(alertsSrc, /data-testid="ap-app-card-pwa"/);
   assert.match(alertsSrc, /data-pwa-action="install"[^>]*data-testid="ap-install-pwa-btn"/);
-  assert.match(alertsSrc, /Auto-Updates with Site/);
-  assert.match(alertsSrc, /One-Tap Ready/);
-  assert.match(alertsSrc, /Install on Home Screen/);
+  assert.match(alertsSrc, /window\.matchMedia\("\(display-mode: standalone\)"\)\.matches/);
+  assert.match(alertsSrc, /window\.navigator\?\.standalone === true/);
+  assert.match(alertsSrc, /const pwaInstallCardHtml = pwaInstalled\s*\?\s*""/);
+  assert.match(pwaSrc, /querySelectorAll\('\[data-testid="ap-app-card-pwa"\]'\)/);
+  assert.match(pwaSrc, /card\.style\.display = showInstallCard \? "" : "none"/);
+  assert.match(pwaSrc, /addEventListener\("appinstalled"/);
 });
 
-test("PWA automatically updates installed apps and keeps service worker Chromium-installable", () => {
+test("service-worker.js uses Network-First with skipWaiting & clients.claim and auto-updates installed apps", () => {
   const ctx = loadPwaHelpers();
-  const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  const swSrc = fs.readFileSync(path.join(ROOT, "service-worker.js"), "utf8");
   const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
 
   // Pure fingerprint change detector
@@ -148,14 +158,16 @@ test("PWA automatically updates installed apps and keeps service worker Chromium
   // Deterministic content hash changes whenever source changes
   assert.notEqual(ctx.computeSimpleContentHash("v1-code"), ctx.computeSimpleContentHash("v2-code"));
 
-  // Service worker must NOT wrap navigate Request in new Request(req, init) (Fetch spec TypeError in Chrome)
+  // service-worker.js Network-First + skipWaiting + clients.claim + safe navigate fetch
   assert.doesNotMatch(swSrc, /new Request\(req\s*,/);
   assert.match(swSrc, /fetch\(req\.url,\s*\{\s*cache:\s*"no-store",\s*credentials:\s*"same-origin"\s*\}\)/);
+  assert.match(swSrc, /self\.skipWaiting\(\)/);
+  assert.match(swSrc, /self\.clients\.claim\(\)/);
   assert.match(swSrc, /SKIP_WAITING/);
   assert.match(swSrc, /PURGE_PWA_CACHE/);
 
-  // Client registers SW immediately with updateViaCache: "none", supports early prompt capture, and polls on visibility + online
-  assert.match(pwaSrc, /updateViaCache:\s*"none"/);
+  // Client registers /service-worker.js with updateViaCache: "none", early prompt capture, and visibility/online checks
+  assert.match(pwaSrc, /register\("\/service-worker\.js",\s*\{\s*scope:\s*"\/",\s*updateViaCache:\s*"none"\s*\}\)/);
   assert.match(pwaSrc, /window\.__khDeferredInstallPrompt/);
   assert.match(pwaSrc, /setDeferredPrompt/);
   assert.match(pwaSrc, /addEventListener\("controllerchange"/);

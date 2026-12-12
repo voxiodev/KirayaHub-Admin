@@ -33,6 +33,10 @@ function shouldShowPwaInstallBanner({ isInstalled = false, dismissedUntilMs = 0,
   return true;
 }
 
+function shouldShowPwaInstallCard({ isInstalled = false }) {
+  return !Boolean(isInstalled);
+}
+
 function resolvePwaInstallActionMode({ hasDeferredPrompt = false, platform = "desktop" }) {
   if (hasDeferredPrompt) return "native-prompt";
   if (platform === "ios") return "ios-guide";
@@ -194,18 +198,23 @@ function computeSimpleContentHash(text) {
   }
 
   function syncInstallTriggerButtons() {
+    const showInstallCard = shouldShowPwaInstallCard({ isInstalled: pwaState.isInstalled });
     const headerBtns = document.querySelectorAll('[data-testid="pwa-header-install-btn"]');
     headerBtns.forEach((btn) => {
       if (!(btn instanceof HTMLElement)) return;
-      btn.style.display = pwaState.isInstalled ? "none" : "";
+      btn.style.display = showInstallCard ? "" : "none";
+    });
+    const appTabCards = document.querySelectorAll('[data-testid="ap-app-card-pwa"]');
+    appTabCards.forEach((card) => {
+      if (!(card instanceof HTMLElement)) return;
+      card.hidden = !showInstallCard;
+      card.style.display = showInstallCard ? "" : "none";
     });
     const appTabBtn = document.querySelector('[data-testid="ap-install-pwa-btn"]');
     if (appTabBtn instanceof HTMLButtonElement) {
-      if (pwaState.isInstalled) {
-        appTabBtn.disabled = true;
-        appTabBtn.textContent = "Installed & Auto-Updating";
-      } else {
-        appTabBtn.disabled = false;
+      appTabBtn.hidden = !showInstallCard;
+      appTabBtn.disabled = !showInstallCard;
+      if (showInstallCard) {
         const labelSpan = appTabBtn.querySelector("span");
         if (labelSpan) {
           labelSpan.textContent = pwaState.deferredPrompt
@@ -215,12 +224,8 @@ function computeSimpleContentHash(text) {
       }
     }
     const appTabBadge = document.querySelector('[data-testid="ap-pwa-status-badge"]');
-    if (appTabBadge instanceof HTMLElement) {
-      appTabBadge.textContent = pwaState.isInstalled
-        ? "Installed"
-        : pwaState.deferredPrompt
-        ? "One-Tap Ready"
-        : "PWA Ready";
+    if (appTabBadge instanceof HTMLElement && showInstallCard) {
+      appTabBadge.textContent = pwaState.deferredPrompt ? "One-Tap Ready" : "PWA Ready";
     }
   }
 
@@ -449,12 +454,32 @@ function computeSimpleContentHash(text) {
   window.addEventListener("appinstalled", () => {
     pwaState.isInstalled = true;
     pwaState.deferredPrompt = null;
+    window.__khDeferredInstallPrompt = null;
     pwaState.guideOpen = false;
     renderPwaUi();
     if (typeof window.showToast === "function") {
       window.showToast("KirayaHub app installed on your device.");
     }
   });
+
+  try {
+    if (typeof window.matchMedia === "function") {
+      const standaloneMq = window.matchMedia("(display-mode: standalone)");
+      const onDisplayModeChange = (ev) => {
+        if (ev && ev.matches) {
+          pwaState.isInstalled = true;
+          pwaState.deferredPrompt = null;
+          pwaState.guideOpen = false;
+          renderPwaUi();
+        }
+      };
+      if (typeof standaloneMq.addEventListener === "function") {
+        standaloneMq.addEventListener("change", onDisplayModeChange);
+      } else if (typeof standaloneMq.addListener === "function") {
+        standaloneMq.addListener(onDisplayModeChange);
+      }
+    }
+  } catch {}
 
   window.addEventListener("online", () => {
     pwaState.isOnline = true;
@@ -574,9 +599,9 @@ function computeSimpleContentHash(text) {
       }
     });
 
-    // Register immediately (do not wait for slow mobile CDN resources on window.load)
+    // Register /service-worker.js immediately (do not wait for slow mobile CDN resources on window.load)
     navigator.serviceWorker
-      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .register("/service-worker.js", { scope: "/", updateViaCache: "none" })
       .then((reg) => {
         swRegistration = reg;
         if (reg.waiting) {
