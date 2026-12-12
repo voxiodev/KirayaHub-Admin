@@ -2142,7 +2142,8 @@ document.addEventListener("click", async (e) => {
       const b = getImmutableReceiptData(state.receiptBill);
       if (buildReceiptWhatsAppItems(b).filter((i) => state.receiptWhatsAppSelected[i.key] !== false).length === 0) { showToast("Please select at least one receipt item."); return; }
       try {
-        const { file, blob } = await renderSelectedReceiptImageFile(b, state.receiptWhatsAppSelected, state.receiptQrUrl);
+        const freshQr = await ensureReceiptQrDataUrl(b);
+        const { file, blob } = await renderSelectedReceiptImageFile(b, state.receiptWhatsAppSelected, freshQr);
         if (typeof navigator !== "undefined" && typeof navigator.share === "function" && (typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] }))) {
           await navigator.share({ files: [file], title: `Rent Receipt — ${b.billingMonth || ""}`.trim() });
           state.receiptWhatsAppMenuOpen = false; renderApp(); return;

@@ -547,6 +547,7 @@ const state = {
   editingBillOriginTab: null,
   receiptBill: null,
   receiptQrUrl: "",
+  receiptQrUri: "",
   receiptWhatsAppMenuOpen: false,
   receiptWhatsAppSelected: {},
   headerModal: null,

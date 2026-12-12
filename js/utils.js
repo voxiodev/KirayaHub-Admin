@@ -2730,14 +2730,28 @@ function hasConfiguredUpiId(rawBillOrUpi) {
   return Boolean(trimmed && trimmed.toLowerCase() !== "not configured" && trimmed !== "—");
 }
 
-function buildUpiPaymentUri({ upiId, upiName, amount, note }) {
+function buildUpiPaymentUri({ upiId, upiName, amount }) {
   if (!hasConfiguredUpiId(upiId)) return "";
-  const pa = String(upiId || "").trim();
-  const pn = String(upiName || "Landlord").trim() || "Landlord";
-  const am = Math.max(0, roundMoney(Number(amount) || 0)).toFixed(2);
-  const tn = String(note || "Rent Payment").trim();
-  const q = new URLSearchParams({ pa, pn, am, cu: "INR", tn });
-  return `upi://pay?${q.toString()}`;
+  const pa = String(upiId || "").trim().replace(/\s+/g, "").toLowerCase();
+  if (!pa || !pa.includes("@")) return "";
+  const cleanName =
+    String(upiName || "Landlord")
+      .replace(/[^a-zA-Z0-9 ]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 50)
+      .trim() || "Landlord";
+  const numericAmount = Math.max(0, roundMoney(Number(amount) || 0));
+  const encodedPa = encodeURIComponent(pa).replace(/%40/g, "@");
+  const parts = [
+    `pa=${encodedPa}`,
+    `pn=${encodeURIComponent(cleanName)}`,
+  ];
+  if (numericAmount > 0) {
+    parts.push(`am=${numericAmount.toFixed(2)}`);
+  }
+  parts.push("cu=INR");
+  return `upi://pay?${parts.join("&")}`;
 }
 
 function checkAadhaarRenterStatus(aadhaarRaw, history, currentFlatId) {

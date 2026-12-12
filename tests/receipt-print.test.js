@@ -279,7 +279,7 @@ test("hasConfiguredUpiId and buildUpiPaymentUri suppress QR/URI when UPI ID is e
   assert.equal(utils.hasConfiguredUpiId({ upiId: "owner@okaxis" }), true);
 
   assert.equal(utils.buildUpiPaymentUri({ upiId: "", upiName: "Owner", amount: 5000, note: "Rent" }), "");
-  assert.match(utils.buildUpiPaymentUri({ upiId: "owner@okaxis", upiName: "Owner", amount: 5000, note: "Rent" }), /^upi:\/\/pay\?pa=owner%40okaxis/);
+  assert.match(utils.buildUpiPaymentUri({ upiId: "owner@okaxis", upiName: "Owner", amount: 5000, note: "Rent" }), /^upi:\/\/pay\?pa=owner@okaxis&/);
 
   const noUpiHtml = utils.buildStandaloneReceiptHtml(
     {
@@ -299,6 +299,48 @@ test("hasConfiguredUpiId and buildUpiPaymentUri suppress QR/URI when UPI ID is e
   assert.doesNotMatch(noUpiHtml, /Scan to Pay via UPI/);
   assert.doesNotMatch(noUpiHtml, /<img /);
   assert.match(noUpiHtml, /No UPI ID configured for this property/);
+});
+
+test("buildUpiPaymentUri produces compact BHIM/NPCI-compliant UPI URI with literal @ in pa and %20 spaces", () => {
+  const uri = utils.buildUpiPaymentUri({
+    upiId: " Nishant@OkAxis ",
+    upiName: "  Nishant   Raj  ",
+    amount: 5500,
+    note: "Flat #101 / April 2026 Rent",
+  });
+
+  assert.equal(
+    uri,
+    "upi://pay?pa=nishant@okaxis&pn=Nishant%20Raj&am=5500.00&cu=INR"
+  );
+  assert.doesNotMatch(uri, /\+/, "UPI URI must never use '+' for spaces");
+  assert.doesNotMatch(uri, /%40/, "UPI pa must keep literal '@' for BHIM compatibility");
+
+  const queryPart = uri.split("?")[1] || "";
+  const decodedParams = Object.fromEntries(
+    queryPart.split("&").map((pair) => {
+      const [k, v = ""] = pair.split("=");
+      return [decodeURIComponent(k), decodeURIComponent(v)];
+    })
+  );
+  assert.equal(decodedParams.pa, "nishant@okaxis");
+  assert.equal(decodedParams.pn, "Nishant Raj");
+  assert.equal(decodedParams.am, "5500.00");
+  assert.equal(decodedParams.cu, "INR");
+
+  // Zero amount omits am parameter so BHIM does not reject am=0.00
+  const zeroUri = utils.buildUpiPaymentUri({
+    upiId: "nishant@okaxis",
+    upiName: "Nishant Raj",
+    amount: 0,
+  });
+  assert.equal(zeroUri, "upi://pay?pa=nishant@okaxis&pn=Nishant%20Raj&cu=INR");
+
+  // Missing @ in UPI ID suppresses invalid QR generation
+  assert.equal(
+    utils.buildUpiPaymentUri({ upiId: "invalidupiid", upiName: "Nishant Raj", amount: 500 }),
+    ""
+  );
 });
 
 test("receipt modal, Share Image, and PDF Download share the teal-banner voucher layout with WhatsApp/Download/Print icon footer", () => {

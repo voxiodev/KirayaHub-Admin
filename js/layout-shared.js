@@ -1675,7 +1675,12 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
     ctx.stroke();
 
     if (qrImg) {
-      ctx.drawImage(qrImg, qrX + 12, qrY + 12, qrFrameS - 24, qrFrameS - 24);
+      ctx.save();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(qrX + 8, qrY + 8, qrFrameS - 16, qrFrameS - 16);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(qrImg, qrX + 10, qrY + 10, qrFrameS - 20, qrFrameS - 20);
+      ctx.restore();
     } else {
       ctx.fillStyle = "#f8fafc";
       ctx.fillRect(qrX + 14, qrY + 14, qrFrameS - 28, qrFrameS - 28);
@@ -1812,7 +1817,7 @@ async function renderSelectedReceiptImageFile(b, selectedMap, qrDataUrl) {
   const selectedKeys = hasExplicitDeselection
     ? new Set(allItems.filter((item) => selectedMap[item.key] !== false).map((item) => item.key))
     : null;
-  const resolvedQr = qrDataUrl || (await ensureReceiptQrDataUrl(b));
+  const resolvedQr = (await ensureReceiptQrDataUrl(b)) || qrDataUrl || "";
   const canvas = await renderVisualReceiptCanvas(b, resolvedQr, { selectedKeys });
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -2086,7 +2091,7 @@ function renderReceiptModal() {
                           <div id="kh-receipt-qr-box" style="background:#ffffff !important;">
                             ${
                               state.receiptQrUrl
-                                ? `<img src="${state.receiptQrUrl}" alt="UPI QR Code" class="h-40 w-40 object-contain block" data-testid="receipt-qr-img" />`
+                                ? `<img src="${state.receiptQrUrl}" alt="UPI QR Code" class="h-40 w-40 object-contain block" style="image-rendering:pixelated;" data-testid="receipt-qr-img" />`
                                 : `<div class="h-40 w-40 flex items-center justify-center text-xs" style="color:#64748b !important;">Generating QR...</div>`
                             }
                           </div>
@@ -2219,13 +2224,14 @@ async function openReceiptModal(rawBill) {
     ...rawBill,
     propertyName: rawBill?.propertyName || prop?.name || "",
     flatName: rawBill?.flatName || flat?.flatName || "",
-    upiId: rawBill?.upiId || prop?.upiId || "",
-    upiDisplayName: rawBill?.upiDisplayName || prop?.upiDisplayName || prop?.name || "",
-    ownerPhone: rawBill?.ownerPhone || prop?.ownerPhone || "",
+    upiId: prop?.upiId || rawBill?.upiId || "",
+    upiDisplayName: prop?.upiDisplayName || rawBill?.upiDisplayName || prop?.name || "",
+    ownerPhone: prop?.ownerPhone || rawBill?.ownerPhone || "",
   };
   const bill = getImmutableReceiptData(enrichedRaw);
   state.receiptBill = bill;
   state.receiptQrUrl = "";
+  state.receiptQrUri = "";
   state.receiptWhatsAppMenuOpen = false;
   state.receiptWhatsAppSelected = {};
   renderApp();
@@ -2234,7 +2240,7 @@ async function openReceiptModal(rawBill) {
     state.receiptQrUrl = url;
     const box = document.getElementById("kh-receipt-qr-box");
     if (box) {
-      box.innerHTML = `<img src="${url}" alt="UPI QR Code" class="h-44 w-44 object-contain" data-testid="receipt-qr-img" />`;
+      box.innerHTML = `<img src="${url}" alt="UPI QR Code" class="h-40 w-40 object-contain block" style="image-rendering:pixelated;" data-testid="receipt-qr-img" />`;
     }
   }
 }
@@ -2244,29 +2250,35 @@ async function ensureReceiptQrDataUrl(rawBill) {
   if (!hasConfiguredUpiId(bill) || roundMoney(Number(bill.closingBalance) || 0) === 0) {
     return "";
   }
-  if (state.receiptBill && state.receiptBill.id === bill.id && state.receiptQrUrl) {
-    return state.receiptQrUrl;
-  }
   const payable = bill.closingBalance > 0 ? bill.closingBalance : bill.grandTotalBilled;
   const uri = buildUpiPaymentUri({
     upiId: bill.upiId || "",
     upiName: bill.upiDisplayName || bill.propertyName,
     amount: payable,
-    note: `${bill.flatName} ${bill.billingMonth} Rent`,
   });
   if (!uri) return "";
+  if (
+    state.receiptBill &&
+    state.receiptBill.id === bill.id &&
+    state.receiptQrUrl &&
+    state.receiptQrUri === uri
+  ) {
+    return state.receiptQrUrl;
+  }
   const qrLib = typeof QRCode !== "undefined" && QRCode && typeof QRCode.toDataURL === "function"
     ? QRCode
     : window.QRCode;
   if (!qrLib || typeof qrLib.toDataURL !== "function") return "";
   try {
     const url = await qrLib.toDataURL(uri, {
-      width: 240,
-      margin: 2,
-      color: { dark: "#0f172a", light: "#ffffff" },
+      width: 360,
+      margin: 4,
+      errorCorrectionLevel: "Q",
+      color: { dark: "#000000", light: "#ffffff" },
     });
     if (url && state.receiptBill && state.receiptBill.id === bill.id) {
       state.receiptQrUrl = url;
+      state.receiptQrUri = uri;
     }
     return url || "";
   } catch {
@@ -2300,7 +2312,7 @@ async function downloadReceiptPdfFile(rawBill, qrUrl = "") {
     return { ok: false };
   }
   const b = getImmutableReceiptData(rawBill);
-  const resolvedQr = qrUrl || (await ensureReceiptQrDataUrl(b));
+  const resolvedQr = (await ensureReceiptQrDataUrl(b)) || qrUrl || "";
   const canvas = await renderReceiptPdfCanvas(b, resolvedQr);
   const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.96);
   const jpegBytes = decodeBase64ToUint8Array(jpegDataUrl);

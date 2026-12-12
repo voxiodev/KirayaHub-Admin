@@ -249,12 +249,13 @@ const QRCode = {
     if (typeof factory !== "function") {
       throw new Error("QRCode library unavailable");
     }
-    const qr = factory(0, "M");
-    qr.addData(String(text || ""));
+    const ecl = opts && typeof opts.errorCorrectionLevel === "string" ? opts.errorCorrectionLevel : "Q";
+    const qr = factory(0, ecl);
+    qr.addData(String(text || ""), "Byte");
     qr.make();
     const count = qr.getModuleCount();
-    const margin = Number.isFinite(Number(opts.margin)) ? Number(opts.margin) : 2;
-    const width = Number.isFinite(Number(opts.width)) ? Number(opts.width) : 240;
+    const margin = Number.isFinite(Number(opts.margin)) ? Number(opts.margin) : 4;
+    const width = Number.isFinite(Number(opts.width)) ? Number(opts.width) : 320;
     const totalModules = count + margin * 2;
     const scale = Math.max(2, Math.floor(width / totalModules));
     const size = totalModules * scale;
