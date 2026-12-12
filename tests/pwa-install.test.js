@@ -32,6 +32,8 @@ test("manifest.json meets W3C & Chromium PWA installability requirements with se
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.prefer_related_applications, false, "prefer_related_applications must be false for Android WebAPK install");
+  assert.ok(Array.isArray(manifest.display_override) && manifest.display_override.includes("standalone"));
   assert.ok(manifest.name && manifest.name.length >= 4);
   assert.ok(manifest.short_name && manifest.short_name.length <= 12, "short_name must be <= 12 chars");
   assert.ok(manifest.theme_color);
@@ -65,11 +67,13 @@ test("PWA PNG icons and Apple touch icon exist with exact valid PNG headers and 
   }
 });
 
-test("all 6 HTML entry pages wire manifest, apple-touch-icon PNG, theme-color, and pwa-install.js", () => {
+test("all 6 HTML entry pages wire credentialed manifest, early beforeinstallprompt capture, apple-touch-icon PNG, theme-color, and pwa-install.js", () => {
   const pages = ["index.html", "home.html", "flat.html", "alerts.html", "land.html", "profile.html"];
   for (const page of pages) {
     const html = fs.readFileSync(path.join(ROOT, page), "utf8");
-    assert.match(html, /<link rel="manifest" href="\/manifest\.json" \/>/, `${page} missing manifest link`);
+    assert.match(html, /<link rel="manifest" href="\/manifest\.json" crossorigin="use-credentials" \/>/, `${page} missing credentialed manifest link`);
+    assert.match(html, /window\.__khDeferredInstallPrompt\s*=\s*null;/, `${page} missing early head beforeinstallprompt capture`);
+    assert.match(html, /addEventListener\("beforeinstallprompt"/, `${page} missing early beforeinstallprompt listener`);
     assert.match(html, /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png" \/>/, `${page} missing PNG apple-touch-icon`);
     assert.match(html, /<meta name="theme-color" content="#007BFF" \/>/, `${page} missing theme-color`);
     assert.match(html, /<script src="\.\/js\/pwa-install\.js"><\/script>/, `${page} missing pwa-install.js`);
@@ -99,6 +103,10 @@ test("PWA install suggestion logic detects platform, standalone mode, dismissal 
   const iosGuide = ctx.buildPwaInstallGuideSteps("ios");
   assert.match(iosGuide.title, /iPhone \/ iPad/);
   assert.ok(iosGuide.steps.some((s) => s.includes("Add to Home Screen")));
+
+  const iframeGuide = ctx.buildPwaInstallGuideSteps("android", { isEmbeddedIframe: true });
+  assert.equal(iframeGuide.showCopyLink, true);
+  assert.match(iframeGuide.title, /Open Direct Site to Install App/);
 });
 
 test("Install App button is removed from top header and placed inside App & Links tab", () => {
@@ -109,9 +117,11 @@ test("Install App button is removed from top header and placed inside App & Link
   assert.match(alertsSrc, /data-testid="ap-app-card-pwa"/);
   assert.match(alertsSrc, /data-pwa-action="install"[^>]*data-testid="ap-install-pwa-btn"/);
   assert.match(alertsSrc, /Auto-Updates with Site/);
+  assert.match(alertsSrc, /One-Tap Ready/);
+  assert.match(alertsSrc, /Install on Home Screen/);
 });
 
-test("PWA automatically updates installed apps when website code or service worker changes", () => {
+test("PWA automatically updates installed apps and keeps service worker Chromium-installable", () => {
   const ctx = loadPwaHelpers();
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
   const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
@@ -138,13 +148,16 @@ test("PWA automatically updates installed apps when website code or service work
   // Deterministic content hash changes whenever source changes
   assert.notEqual(ctx.computeSimpleContentHash("v1-code"), ctx.computeSimpleContentHash("v2-code"));
 
-  // Service worker bypasses stale HTTP cache and supports SKIP_WAITING + cache purge
-  assert.match(swSrc, /cache:\s*"no-store"/);
+  // Service worker must NOT wrap navigate Request in new Request(req, init) (Fetch spec TypeError in Chrome)
+  assert.doesNotMatch(swSrc, /new Request\(req\s*,/);
+  assert.match(swSrc, /fetch\(req\.url,\s*\{\s*cache:\s*"no-store",\s*credentials:\s*"same-origin"\s*\}\)/);
   assert.match(swSrc, /SKIP_WAITING/);
   assert.match(swSrc, /PURGE_PWA_CACHE/);
 
-  // Client registers SW with updateViaCache: "none" and polls/checks on visibility + online
+  // Client registers SW immediately with updateViaCache: "none", supports early prompt capture, and polls on visibility + online
   assert.match(pwaSrc, /updateViaCache:\s*"none"/);
+  assert.match(pwaSrc, /window\.__khDeferredInstallPrompt/);
+  assert.match(pwaSrc, /setDeferredPrompt/);
   assert.match(pwaSrc, /addEventListener\("controllerchange"/);
   assert.match(pwaSrc, /addEventListener\("visibilitychange"/);
 });

@@ -39,7 +39,20 @@ function resolvePwaInstallActionMode({ hasDeferredPrompt = false, platform = "de
   return "browser-guide";
 }
 
-function buildPwaInstallGuideSteps(platform) {
+function buildPwaInstallGuideSteps(platform, options = {}) {
+  const isEmbeddedIframe = Boolean(options && options.isEmbeddedIframe);
+  if (isEmbeddedIframe) {
+    return {
+      title: "Open Direct Site to Install App",
+      subtitle: "Mobile browsers block one-tap app installation inside embedded previews. Open this site directly in Chrome or Safari:",
+      steps: [
+        "Copy the site link below and open it directly in Chrome (Android) or Safari (iPhone).",
+        "Tap \"Install KirayaHub App\" — the mobile home-screen install popup will appear automatically.",
+        "Tap \"Install\" to add KirayaHub directly to your mobile home screen.",
+      ],
+      showCopyLink: true,
+    };
+  }
   if (platform === "ios") {
     return {
       title: "Install KirayaHub on iPhone / iPad",
@@ -49,17 +62,19 @@ function buildPwaInstallGuideSteps(platform) {
         "Scroll down and tap \"Add to Home Screen\".",
         "Tap \"Add\" in the top-right corner to install KirayaHub.",
       ],
+      showCopyLink: false,
     };
   }
   if (platform === "android") {
     return {
       title: "Install KirayaHub on Android",
-      subtitle: "Install KirayaHub directly to your home screen for one-tap access.",
+      subtitle: "Add KirayaHub to your mobile home screen for one-tap full-screen launch.",
       steps: [
-        "Tap the browser menu icon (three dots) in the top-right corner of Chrome.",
-        "Tap \"Install app\" or \"Add to Home screen\".",
-        "Tap \"Install\" to add the KirayaHub app icon to your phone.",
+        "Open this website in Google Chrome on your Android phone.",
+        "Tap the 3-dot menu (⋮) in the top-right corner of Chrome.",
+        "Tap \"Install app\" (or \"Add to Home screen\") and confirm \"Install\".",
       ],
+      showCopyLink: false,
     };
   }
   return {
@@ -70,6 +85,7 @@ function buildPwaInstallGuideSteps(platform) {
       "Or open the browser menu (three dots) and select \"Save and share\" -> \"Install KirayaHub\".",
       "Click \"Install\" to pin KirayaHub to your desktop or taskbar.",
     ],
+    showCopyLink: false,
   };
 }
 
@@ -105,14 +121,52 @@ function computeSimpleContentHash(text) {
 (function initKirayaHubPwa() {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
+  let isEmbeddedIframe = false;
+  try {
+    isEmbeddedIframe = window.self !== window.top;
+  } catch {
+    isEmbeddedIframe = true;
+  }
+
   const pwaState = {
-    deferredPrompt: null,
+    deferredPrompt: window.__khDeferredInstallPrompt || null,
     isInstalled: isRunningStandalonePwa(window, navigator),
     platform: detectPwaPlatform(navigator.userAgent),
     isOnline: typeof navigator !== "undefined" ? navigator.onLine !== false : true,
+    isEmbeddedIframe,
     guideOpen: false,
     dismissedUntilMs: 0,
   };
+  let promptWaitResolvers = [];
+
+  function setDeferredPrompt(ev) {
+    if (!ev) return;
+    pwaState.deferredPrompt = ev;
+    window.__khDeferredInstallPrompt = ev;
+    if (promptWaitResolvers.length > 0) {
+      const pending = promptWaitResolvers;
+      promptWaitResolvers = [];
+      pending.forEach((resolve) => resolve(ev));
+    }
+    renderPwaUi();
+  }
+
+  function waitForDeferredPrompt(timeoutMs = 1200) {
+    if (pwaState.deferredPrompt) return Promise.resolve(pwaState.deferredPrompt);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val || null);
+      };
+      promptWaitResolvers.push(done);
+      window.setTimeout(() => {
+        promptWaitResolvers = promptWaitResolvers.filter((fn) => fn !== done);
+        done(pwaState.deferredPrompt || null);
+      }, timeoutMs);
+    });
+  }
 
   try {
     const saved = Number(window.localStorage.getItem(KH_PWA_DISMISS_KEY) || "0");
@@ -149,14 +203,24 @@ function computeSimpleContentHash(text) {
     if (appTabBtn instanceof HTMLButtonElement) {
       if (pwaState.isInstalled) {
         appTabBtn.disabled = true;
-        appTabBtn.textContent = "Installed on Device";
+        appTabBtn.textContent = "Installed & Auto-Updating";
       } else {
         appTabBtn.disabled = false;
+        const labelSpan = appTabBtn.querySelector("span");
+        if (labelSpan) {
+          labelSpan.textContent = pwaState.deferredPrompt
+            ? "Install on Home Screen"
+            : "Install KirayaHub App";
+        }
       }
     }
     const appTabBadge = document.querySelector('[data-testid="ap-pwa-status-badge"]');
     if (appTabBadge instanceof HTMLElement) {
-      appTabBadge.textContent = pwaState.isInstalled ? "Installed" : "PWA Ready";
+      appTabBadge.textContent = pwaState.isInstalled
+        ? "Installed"
+        : pwaState.deferredPrompt
+        ? "One-Tap Ready"
+        : "PWA Ready";
     }
   }
 
@@ -232,7 +296,10 @@ function computeSimpleContentHash(text) {
 
     let guideModalHtml = "";
     if (pwaState.guideOpen && !pwaState.isInstalled) {
-      const guide = buildPwaInstallGuideSteps(pwaState.platform);
+      const guide = buildPwaInstallGuideSteps(pwaState.platform, {
+        isEmbeddedIframe: pwaState.isEmbeddedIframe,
+      });
+      const hasReadyNativePrompt = Boolean(pwaState.deferredPrompt);
       guideModalHtml = `
         <div
           role="dialog"
@@ -255,6 +322,11 @@ function computeSimpleContentHash(text) {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
               </button>
             </div>
+            ${
+              hasReadyNativePrompt
+                ? `<button type="button" data-pwa-action="install" data-testid="pwa-guide-native-install-btn" class="kh-pwa-guide-done-btn">Install Now (One-Tap)</button>`
+                : ""
+            }
             <ol class="kh-pwa-guide-steps">
               ${guide.steps
                 .map(
@@ -266,9 +338,16 @@ function computeSimpleContentHash(text) {
                 )
                 .join("")}
             </ol>
-            <button type="button" data-pwa-action="close-guide" data-testid="pwa-guide-close-btn" class="kh-pwa-guide-done-btn">
-              Got it
-            </button>
+            <div class="kh-pwa-banner-actions">
+              ${
+                guide.showCopyLink
+                  ? `<button type="button" data-pwa-action="copy-url" data-testid="pwa-copy-url-btn" class="kh-pwa-install-btn">Copy Site Link</button>`
+                  : ""
+              }
+              <button type="button" data-pwa-action="close-guide" data-testid="pwa-guide-close-btn" class="${guide.showCopyLink ? "kh-pwa-later-btn" : "kh-pwa-guide-done-btn"}">
+                Got it
+              </button>
+            </div>
           </div>
         </div>`;
     }
@@ -286,9 +365,13 @@ function computeSimpleContentHash(text) {
 
   async function triggerInstallFlow() {
     if (pwaState.isInstalled) return false;
-    if (pwaState.deferredPrompt) {
-      const promptEvent = pwaState.deferredPrompt;
+    let promptEvent = pwaState.deferredPrompt || window.__khDeferredInstallPrompt || null;
+    if (!promptEvent && pwaState.platform !== "ios" && !pwaState.isEmbeddedIframe) {
+      promptEvent = await waitForDeferredPrompt(900);
+    }
+    if (promptEvent) {
       pwaState.deferredPrompt = null;
+      window.__khDeferredInstallPrompt = null;
       try {
         await promptEvent.prompt();
         const choice = await promptEvent.userChoice;
@@ -296,6 +379,9 @@ function computeSimpleContentHash(text) {
           pwaState.isInstalled = true;
           pwaState.guideOpen = false;
           renderPwaUi();
+          if (typeof window.showToast === "function") {
+            window.showToast("Installing KirayaHub to your home screen...");
+          }
           return true;
         }
       } catch {}
@@ -329,6 +415,15 @@ function computeSimpleContentHash(text) {
       } else if (action === "close-guide") {
         pwaState.guideOpen = false;
         renderPwaUi();
+      } else if (action === "copy-url") {
+        const directUrl = window.location.origin + "/";
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(directUrl).then(() => {
+            if (typeof window.showToast === "function") {
+              window.showToast("Site link copied — paste in Chrome or Safari to install.");
+            }
+          }).catch(() => {});
+        }
       }
       return;
     }
@@ -348,8 +443,7 @@ function computeSimpleContentHash(text) {
 
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
-    pwaState.deferredPrompt = e;
-    renderPwaUi();
+    setDeferredPrompt(e);
   });
 
   window.addEventListener("appinstalled", () => {
@@ -480,27 +574,28 @@ function computeSimpleContentHash(text) {
       }
     });
 
-    window.addEventListener("load", () => {
-      navigator.serviceWorker
-        .register("/sw.js", { scope: "/", updateViaCache: "none" })
-        .then((reg) => {
-          swRegistration = reg;
-          if (reg.waiting) {
-            reg.waiting.postMessage({ type: "SKIP_WAITING" });
-          }
-          reg.addEventListener("updatefound", () => {
-            const installing = reg.installing;
-            if (!installing) return;
-            installing.addEventListener("statechange", () => {
-              if (installing.state === "installed" && navigator.serviceWorker.controller) {
-                installing.postMessage({ type: "SKIP_WAITING" });
-              }
-            });
+    // Register immediately (do not wait for slow mobile CDN resources on window.load)
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .then((reg) => {
+        swRegistration = reg;
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: "SKIP_WAITING" });
+        }
+        reg.addEventListener("updatefound", () => {
+          const installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener("statechange", () => {
+            if (installing.state === "installed" && navigator.serviceWorker.controller) {
+              installing.postMessage({ type: "SKIP_WAITING" });
+            }
           });
-          reg.update().catch(() => {});
-        })
-        .catch(() => {});
+        });
+        reg.update().catch(() => {});
+      })
+      .catch(() => {});
 
+    window.addEventListener("load", () => {
       fetchLiveWebsiteFingerprint()
         .then((fp) => {
           if (fp) baselineFingerprint = fp;
@@ -529,6 +624,7 @@ function computeSimpleContentHash(text) {
       hasDeferredPrompt: Boolean(pwaState.deferredPrompt),
       autoUpdateEnabled: true,
     }),
+    setDeferredPrompt,
     triggerInstall: triggerInstallFlow,
     dismissBanner: dismissInstallBanner,
     checkForUpdates: () => checkForWebsiteUpdates(true),

@@ -89,17 +89,18 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Always bypass browser HTTP cache for HTML, JS, CSS, and manifest so updates land immediately
+  // Use req.url (never new Request(navigateReq, init)) so Chromium never throws on navigate-mode Requests.
   const isCodeOrDoc =
     req.mode === "navigate" ||
     /\.(html|js|css|json)$/i.test(url.pathname) ||
     url.pathname === "/";
 
-  const networkRequest = isCodeOrDoc
-    ? new Request(req, { cache: "no-store" })
-    : req;
+  const networkPromise = isCodeOrDoc
+    ? fetch(req.url, { cache: "no-store", credentials: "same-origin" })
+    : fetch(req);
 
   event.respondWith(
-    fetch(networkRequest)
+    networkPromise
       .then((networkRes) => {
         if (networkRes && networkRes.ok && networkRes.type === "basic") {
           const clone = networkRes.clone();
