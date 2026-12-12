@@ -379,3 +379,25 @@ test("receipt modal, Share Image, and PDF Download share the teal-banner voucher
   assert.match(layout, /async function renderReceiptPdfCanvas\([\s\S]{0,180}renderVisualReceiptCanvas\(/);
 });
 
+test("receipt itemized charges column prevents horizontal clipping on mobile viewports", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "css", "styles.css"), "utf8");
+
+  assert.match(
+    css,
+    /\.kh-receipt-sheet\s+\.kh-rv-ticket-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/
+  );
+  assert.match(
+    css,
+    /\.kh-receipt-sheet\s+\.kh-rv-left-col\s*\{[^}]*min-width:\s*0/
+  );
+  assert.match(
+    css,
+    /\.kh-receipt-sheet\s+\.kh-rv-charge-amt[\s\S]{0,220}flex-shrink:\s*0/
+  );
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*699px\)[\s\S]{0,900}\.kh-rv-charge-sub[\s\S]{0,200}white-space:\s*normal\s*!important/
+  );
+});
+
+
