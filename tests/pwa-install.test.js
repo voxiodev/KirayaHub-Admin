@@ -97,7 +97,8 @@ test("dynamic Blob manifest resolves GitHub Pages subpath and Android suppresses
 
   assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: true, dismissedUntilMs: 0, nowMs: 1000 }), false);
   assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: false, dismissedUntilMs: 5000, nowMs: 1000 }), false);
-  assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: false, dismissedUntilMs: 500, nowMs: 1000 }), true);
+  assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: false, dismissedUntilMs: 500, nowMs: 1000 }), false);
+  assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: false, dismissedUntilMs: 0, nowMs: 1000, isLoginPage: true }), false);
 
   assert.equal(ctx.shouldShowPwaInstallCard({ isInstalled: true }), false);
   assert.equal(ctx.shouldShowPwaInstallCard({ isInstalled: false }), true);
@@ -134,24 +135,34 @@ test("dynamic Blob manifest resolves GitHub Pages subpath and Android suppresses
   assert.equal(ghManifest.icons[2].src, "data:image/png;base64,MASK512");
 });
 
-test("Install App card uses Canvas PNG icon (no broken root paths) and auto-hides completely in standalone/installed mode", () => {
+test("Install App lives under Profile -> App Download (not top header or Alerts tabs) and auto-hides in standalone mode", () => {
   const layoutSrc = fs.readFileSync(path.join(ROOT, "js", "layout-shared.js"), "utf8");
   const alertsSrc = fs.readFileSync(path.join(ROOT, "js", "page-alerts.js"), "utf8");
+  const profileSrc = fs.readFileSync(path.join(ROOT, "js", "page-profile.js"), "utf8");
   const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
 
   assert.doesNotMatch(layoutSrc, /data-testid="pwa-header-install-btn"/);
-  assert.match(alertsSrc, /data-testid="ap-app-card-pwa"/);
-  assert.match(alertsSrc, /data-kh-pwa-logo="true"/);
-  assert.match(alertsSrc, /getAppIconDataUrl/);
-  assert.doesNotMatch(alertsSrc, /src="\/pwa-192x192\.png"/);
-  assert.match(alertsSrc, /data-pwa-action="install"[^>]*data-testid="ap-install-pwa-btn"/);
-  assert.match(alertsSrc, /window\.matchMedia\("\(display-mode: standalone\)"\)\.matches/);
-  assert.match(alertsSrc, /window\.navigator\?\.standalone === true/);
-  assert.match(alertsSrc, /const pwaInstallCardHtml = pwaInstalled\s*\?\s*""/);
+  assert.doesNotMatch(alertsSrc, /id:\s*"apps"|ap-panel-apps|ap-app-card-pwa|ap-install-pwa-btn/);
+
+  // Profile & Settings shows App Download directly below Delete Center with Canvas PNG logo and auto-hide
+  const deleteIdx = profileSrc.indexOf('key: "deleteCenter"');
+  const appDlIdx = profileSrc.indexOf('key: "appDownload"');
+  assert.ok(deleteIdx > 0 && appDlIdx > deleteIdx, "App Download must appear right below Delete Center in APP & PREFERENCES");
+  assert.match(profileSrc, /appDownload:\s*"App Download"/);
+  assert.match(profileSrc, /item\.key === "appDownload" && pwaInstalled/);
+  assert.match(profileSrc, /data-testid="profile-app-download-panel"/);
+  assert.match(profileSrc, /data-testid="ap-app-card-pwa"/);
+  assert.match(profileSrc, /data-kh-pwa-logo="true"/);
+  assert.match(profileSrc, /getAppIconDataUrl/);
+  assert.doesNotMatch(profileSrc, /src="\/pwa-192x192\.png"/);
+  assert.match(profileSrc, /data-pwa-action="install"[^>]*data-testid="ap-install-pwa-btn"/);
+  assert.match(profileSrc, /window\.matchMedia\("\(display-mode: standalone\)"\)\.matches/);
+  assert.match(profileSrc, /window\.navigator\?\.standalone === true/);
+
   assert.match(pwaSrc, /generateKirayaHubCanvasIcon/);
   assert.match(pwaSrc, /ctx\.fillText\("KH"/);
   assert.match(pwaSrc, /URL\.createObjectURL\(manifestBlob\)/);
-  assert.match(pwaSrc, /querySelectorAll\('\[data-testid="ap-app-card-pwa"\]'\)/);
+  assert.match(pwaSrc, /querySelectorAll\('\[data-testid="ap-app-card-pwa"\], \[data-testid="profile-menu-item-appDownload"\]'\)/);
   assert.match(pwaSrc, /card\.style\.display = showInstallCard \? "" : "none"/);
   assert.match(pwaSrc, /addEventListener\("appinstalled"/);
 

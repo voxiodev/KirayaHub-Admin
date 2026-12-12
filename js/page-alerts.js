@@ -196,7 +196,6 @@ function renderAdminControlOverlayPanel(properties, flats) {
     { id: "utr", label: "UTR Verification", icon: "receipt-indian-rupee", badgeBg: "bg-blue-600", ringCls: "ring-blue-600/30", count: pendingUtrCount },
     { id: "tickets", label: "Maintenance", icon: "wrench", badgeBg: "bg-rose-600", ringCls: "ring-rose-600/30", count: openTicketsCount },
     { id: "contact", label: "Contact Info", icon: "phone", badgeBg: "bg-blue-900", ringCls: "ring-blue-900/30", count: null },
-    { id: "apps", label: "Apps & Links", icon: "smartphone", badgeBg: "bg-sky-500", ringCls: "ring-sky-500/30", count: null },
   ];
   let tabContent = "";
   if (activeTab === "notifications") {
@@ -1079,49 +1078,6 @@ function renderAdminControlOverlayPanel(properties, flats) {
           </button>
         </div>
       </form>`;
-  } else if (activeTab === "apps") {
-    const pwaInfo =
-      typeof window !== "undefined" &&
-      window.khPwaInstall &&
-      typeof window.khPwaInstall.getState === "function"
-        ? window.khPwaInstall.getState()
-        : { isInstalled: false, hasDeferredPrompt: false };
-    const isStandaloneRuntime =
-      typeof window !== "undefined" &&
-      ((typeof window.matchMedia === "function" &&
-        window.matchMedia("(display-mode: standalone)").matches) ||
-        window.navigator?.standalone === true);
-    const pwaInstalled = Boolean(pwaInfo.isInstalled) || isStandaloneRuntime;
-    const pwaPromptReady = Boolean(pwaInfo.hasDeferredPrompt);
-    const pwaLogoSrc =
-      (typeof window !== "undefined" &&
-        window.khPwaInstall &&
-        typeof window.khPwaInstall.getAppIconDataUrl === "function" &&
-        window.khPwaInstall.getAppIconDataUrl()) ||
-      "./pwa-192x192.png";
-    const pwaInstallCardHtml = pwaInstalled
-      ? ""
-      : `<div class="kh-ap-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4" data-testid="ap-app-card-pwa">
-          <div class="flex items-center gap-3.5 min-w-0">
-            <img src="${esc(pwaLogoSrc)}" data-kh-pwa-logo="true" alt="KirayaHub App Icon" width="48" height="48" class="h-12 w-12 rounded-2xl shrink-0 shadow-sm" />
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm font-extrabold text-slate-900">KirayaHub Admin Web App</h3>
-                <span data-testid="ap-pwa-status-badge" class="rounded-md px-2 py-0.5 text-[10px] font-bold bg-sky-100 text-sky-700 border border-sky-200">${pwaPromptReady ? "One-Tap Ready" : "PWA Ready"}</span>
-                <span data-testid="ap-pwa-autoupdate-badge" class="rounded-md px-2 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Auto-Updates with Site</span>
-              </div>
-              <p class="mt-1 text-xs text-slate-600 leading-relaxed">Install this site directly on your phone or computer — whenever you update the website, installed apps sync and update automatically.</p>
-            </div>
-          </div>
-          <button type="button" data-pwa-action="install" data-testid="ap-install-pwa-btn" class="shrink-0 h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-600/25 kh-ap-solid-text text-xs font-extrabold inline-flex items-center justify-center gap-2 transition cursor-pointer">
-            ${iconHtml("download", "h-4 w-4")}
-            <span>${pwaPromptReady ? "Install on Home Screen" : "Install KirayaHub App"}</span>
-          </button>
-        </div>`;
-    tabContent = `
-      <div class="space-y-5" data-testid="ap-panel-apps">
-        ${pwaInstallCardHtml}
-      </div>`;
   }
   return `
     <div role="region" aria-label="KirayaHub Admin Control Panel" data-testid="admin-control-overlay" class="kh-inline-panel-section w-full">

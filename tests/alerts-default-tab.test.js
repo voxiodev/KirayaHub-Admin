@@ -108,7 +108,7 @@ test("normalizeAdminPanelTab accepts valid alerts tabs and falls back to notific
   assert.equal(ctx.normalizeAdminPanelTab("utr"), "utr");
   assert.equal(ctx.normalizeAdminPanelTab("tickets"), "tickets");
   assert.equal(ctx.normalizeAdminPanelTab("contact"), "contact");
-  assert.equal(ctx.normalizeAdminPanelTab("apps"), "apps");
+  assert.equal(ctx.normalizeAdminPanelTab("apps"), "notifications");
   assert.equal(ctx.normalizeAdminPanelTab("calculation"), "notifications");
   assert.equal(ctx.normalizeAdminPanelTab("profile"), "notifications");
   assert.equal(ctx.normalizeAdminPanelTab(""), "notifications");

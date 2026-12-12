@@ -395,50 +395,92 @@ function getOrCreateDeviceId() {
   }
 }
 
+function resolveRememberSessionFlag(sess, opts = {}) {
+  if (opts && typeof opts.remember === "boolean") return opts.remember;
+  if (sess && typeof sess.rememberSession === "boolean") return sess.rememberSession;
+  if (sess && sess.persistenceMode === "local") return true;
+  if (sess && sess.persistenceMode === "session") return false;
+  return false;
+}
+
 function loadSavedSession() {
   try {
     if (window.localStorage.getItem(STORAGE_KEYS.KICKED_FLAG) === "1") {
       return null;
     }
-    const raw =
-      window.localStorage.getItem(STORAGE_KEYS.SESSION) ||
-      window.sessionStorage.getItem(STORAGE_KEYS.SESSION_BACKUP);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed.username !== "string" || !parsed.username.trim()) return null;
-    const storedSessionId = String(window.localStorage.getItem(STORAGE_KEYS.SESSION_ID) || "").trim();
-    const resolvedSessionId = storedSessionId || String(parsed.sessionToken || "").trim();
-    if (!resolvedSessionId) return null;
-    parsed.sessionToken = resolvedSessionId;
-    return parsed;
+
+    // 1. Persistent device login (Remember Me checked -> localStorage)
+    const localRaw = window.localStorage.getItem(STORAGE_KEYS.SESSION);
+    if (localRaw) {
+      const parsed = JSON.parse(localRaw);
+      if (parsed && typeof parsed.username === "string" && parsed.username.trim()) {
+        if (parsed.rememberSession === false || parsed.persistenceMode === "session") {
+          window.localStorage.removeItem(STORAGE_KEYS.SESSION);
+          window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+        } else {
+          const storedLocalSessionId = String(window.localStorage.getItem(STORAGE_KEYS.SESSION_ID) || "").trim();
+          const resolvedLocalId = storedLocalSessionId || String(parsed.sessionToken || "").trim();
+          if (resolvedLocalId) {
+            parsed.sessionToken = resolvedLocalId;
+            parsed.rememberSession = true;
+            parsed.persistenceMode = "local";
+            return parsed;
+          }
+        }
+      }
+    }
+
+    // 2. Active-tab session login (Remember Me unchecked -> sessionStorage only)
+    const sessionRaw = window.sessionStorage.getItem(STORAGE_KEYS.SESSION_BACKUP);
+    if (sessionRaw) {
+      const parsed = JSON.parse(sessionRaw);
+      if (parsed && typeof parsed.username === "string" && parsed.username.trim()) {
+        const storedTabSessionId = String(window.sessionStorage.getItem(STORAGE_KEYS.SESSION_ID) || "").trim();
+        const resolvedTabId = storedTabSessionId || String(parsed.sessionToken || "").trim();
+        if (resolvedTabId) {
+          parsed.sessionToken = resolvedTabId;
+          parsed.rememberSession = false;
+          parsed.persistenceMode = "session";
+          return parsed;
+        }
+      }
+    }
+
+    return null;
   } catch {
     return null;
   }
 }
 
 function persistSession(sess, opts = {}) {
-  const remember =
-    opts && typeof opts.remember === "boolean"
-      ? opts.remember
-      : sess && typeof sess.rememberSession === "boolean"
-      ? sess.rememberSession
-      : true;
   try {
     if (sess) {
-      const str = JSON.stringify(sess);
+      const remember = resolveRememberSessionFlag(sess, opts);
+      const token = String(sess.sessionToken || "").trim();
+      const normalizedSess = {
+        ...sess,
+        rememberSession: remember,
+        persistenceMode: remember ? "local" : "session",
+      };
+      const str = JSON.stringify(normalizedSess);
       if (remember) {
         window.localStorage.setItem(STORAGE_KEYS.SESSION, str);
+        if (token) window.localStorage.setItem(STORAGE_KEYS.SESSION_ID, token);
+        else window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+        window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_BACKUP);
+        window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_ID);
       } else {
         window.localStorage.removeItem(STORAGE_KEYS.SESSION);
-      }
-      window.sessionStorage.setItem(STORAGE_KEYS.SESSION_BACKUP, str);
-      if (sess.sessionToken && String(sess.sessionToken).trim()) {
-        window.localStorage.setItem(STORAGE_KEYS.SESSION_ID, String(sess.sessionToken).trim());
+        window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+        window.sessionStorage.setItem(STORAGE_KEYS.SESSION_BACKUP, str);
+        if (token) window.sessionStorage.setItem(STORAGE_KEYS.SESSION_ID, token);
+        else window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_ID);
       }
     } else {
       window.localStorage.removeItem(STORAGE_KEYS.SESSION);
-      window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_BACKUP);
       window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+      window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_BACKUP);
+      window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_ID);
     }
   } catch {}
 }
@@ -624,7 +666,7 @@ const state = {
   adminPanel: {
     activeTab:
       getCurrentPageName() === "alerts" &&
-      ["notifications", "media", "utr", "tickets", "contact", "apps"].includes(
+      ["notifications", "media", "utr", "tickets", "contact"].includes(
         String(getUrlSearchParam("tab") || "").trim().toLowerCase()
       )
         ? String(getUrlSearchParam("tab") || "").trim().toLowerCase()

@@ -3804,9 +3804,19 @@ if (typeof window.matchMedia === "function") {
   });
 }
 
-// Cross-tab live block enforcement (single-device session is owned solely by khSingleDeviceSession)
+// Cross-tab live block & manual-logout enforcement (single-device session is owned solely by khSingleDeviceSession)
 window.addEventListener("storage", (ev) => {
   if (!state.session) return;
+  if (
+    state.session.rememberSession === true &&
+    (ev.key === STORAGE_KEYS.SESSION || ev.key === null) &&
+    !window.localStorage.getItem(STORAGE_KEYS.SESSION)
+  ) {
+    stopSessionMonitors();
+    state.session = null;
+    window.location.replace(PAGE_ROUTES.login);
+    return;
+  }
   if (ev.key === STORAGE_KEYS.LOCAL_USERS && ev.newValue) {
     try {
       const updatedUsers = JSON.parse(ev.newValue);

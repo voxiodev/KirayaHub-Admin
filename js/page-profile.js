@@ -12,6 +12,7 @@ const PROFILE_MENU_COLUMNS = [
       { key: "createUser", label: "Create User ID", icon: "user-plus", iconClass: "text-blue-400", bgClass: "bg-blue-500/15" },
       { key: "registerUser", label: "Register User", icon: "users", iconClass: "text-indigo-400", bgClass: "bg-indigo-500/15" },
       { key: "deleteCenter", label: "Delete Center", icon: "trash-2", iconClass: "text-rose-400", bgClass: "bg-rose-500/15" },
+      { key: "appDownload", label: "App Download", icon: "download", iconClass: "text-sky-400", bgClass: "bg-sky-500/15" },
     ],
   },
   {
@@ -41,6 +42,7 @@ const PROFILE_SUBPAGE_TITLES = {
   createUser: "Create User ID",
   registerUser: "Register User",
   deleteCenter: "Delete Center",
+  appDownload: "App Download",
   personalDetails: "Change Personal Details",
   changeUsername: "Change Username",
   changePassword: "Change Password",
@@ -773,6 +775,19 @@ function renderInlineProfileSection() {
     state.users.find((u) => u.username.toLowerCase() === String(state.session?.username || "").toLowerCase()) ||
     null;
   const info = buildProfileIdentitySummary(state.session, adminAccount);
+  const pwaInfo =
+    typeof window !== "undefined" &&
+    window.khPwaInstall &&
+    typeof window.khPwaInstall.getState === "function"
+      ? window.khPwaInstall.getState()
+      : { isInstalled: false, hasDeferredPrompt: false };
+  const isStandaloneRuntime =
+    typeof window !== "undefined" &&
+    ((typeof window.matchMedia === "function" &&
+      window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator?.standalone === true);
+  const pwaInstalled = Boolean(pwaInfo.isInstalled) || isStandaloneRuntime;
+  const pwaPromptReady = Boolean(pwaInfo.hasDeferredPrompt);
   const sub = state.profileSubPage && VALID_PROFILE_SUBPAGES.has(state.profileSubPage) ? state.profileSubPage : null;
   if (!sub) {
     return `
@@ -802,11 +817,13 @@ function renderInlineProfileSection() {
                 </div>
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5" data-testid="profile-menu-grid">
-                ${PROFILE_MENU_COLUMNS.map((col) => `
+                ${PROFILE_MENU_COLUMNS.map((col) => {
+                  const visibleItems = col.items.filter((item) => !(item.key === "appDownload" && pwaInstalled));
+                  return `
                   <div class="kh-profile-menu-card flex flex-col" data-testid="profile-col-${esc(col.key)}">
                     <div class="kh-profile-menu-heading px-5 pt-4 pb-2.5 text-[11px] font-bold uppercase tracking-[0.09em]">${esc(col.heading)}</div>
                     <div class="kh-profile-menu-list flex flex-col">
-                      ${col.items.map((item) => `
+                      ${visibleItems.map((item) => `
                         <button type="button" data-profile-subpage="${esc(item.key)}" data-testid="profile-menu-item-${esc(item.key)}" class="kh-profile-menu-row w-full min-h-[54px] px-5 py-3 flex items-center gap-3.5 text-left transition-colors cursor-pointer">
                           <span class="h-9 w-9 rounded-xl ${item.bgClass} flex items-center justify-center shrink-0">
                             ${iconHtml(item.icon, `h-[18px] w-[18px] ${item.iconClass}`)}
@@ -815,7 +832,8 @@ function renderInlineProfileSection() {
                           ${iconHtml("chevron-right", "kh-profile-row-chevron h-4 w-4 shrink-0")}
                         </button>`).join("")}
                     </div>
-                  </div>`).join("")}
+                  </div>`;
+                }).join("")}
               </div>
               <div class="kh-profile-menu-card flex flex-col" data-testid="profile-section-add-management">
                 <div class="kh-profile-menu-heading px-5 pt-4 pb-2.5 text-[11px] font-bold uppercase tracking-[0.09em]">${esc(PROFILE_ADD_PROPERTY_SECTION.heading)}</div>
@@ -926,6 +944,51 @@ function renderInlineProfileSection() {
         </div>
         <div class="pt-4 border-t border-white/10 flex items-center justify-end">
           <button type="button" data-profile-back="true" data-testid="profile-subpage-cancel-btn" class="kh-profile-cancel-btn h-11 sm:h-10 px-4 rounded-xl text-sm font-semibold cursor-pointer">Cancel</button>
+        </div>
+      </div>`;
+  } else if (sub === "appDownload") {
+    const isLight = getResolvedTheme() === "light";
+    const pwaLogoSrc =
+      (typeof window !== "undefined" &&
+        window.khPwaInstall &&
+        typeof window.khPwaInstall.getAppIconDataUrl === "function" &&
+        window.khPwaInstall.getAppIconDataUrl()) ||
+      "./pwa-192x192.png";
+    subBody = `
+      <div class="space-y-5" data-testid="profile-app-download-panel">
+        ${
+          pwaInstalled
+            ? ""
+            : `<div class="rounded-2xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                isLight ? "bg-slate-50 border-slate-200" : "bg-slate-950/70 border-white/12"
+              }" data-testid="ap-app-card-pwa">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <img src="${esc(pwaLogoSrc)}" data-kh-pwa-logo="true" alt="KirayaHub App Icon" width="48" height="48" class="h-12 w-12 rounded-2xl shrink-0 shadow-sm" />
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="text-sm font-extrabold ${isLight ? "text-slate-900" : "text-white"}">KirayaHub Admin Web App</h3>
+                      <span data-testid="ap-pwa-status-badge" class="rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                        isLight
+                          ? "bg-sky-100 text-sky-700 border border-sky-200"
+                          : "bg-sky-500/20 text-sky-300 border border-sky-400/30"
+                      }">${pwaPromptReady ? "One-Tap Ready" : "PWA Ready"}</span>
+                      <span data-testid="ap-pwa-autoupdate-badge" class="rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                        isLight
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
+                      }">Auto-Updates with Site</span>
+                    </div>
+                    <p class="mt-1 text-xs leading-relaxed ${isLight ? "text-slate-600" : "text-slate-300"}">Install KirayaHub directly on your phone or computer — whenever you update the website, installed apps sync and update automatically.</p>
+                  </div>
+                </div>
+                <button type="button" data-pwa-action="install" data-testid="ap-install-pwa-btn" class="shrink-0 h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-600/25 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition cursor-pointer">
+                  ${iconHtml("download", "h-4 w-4")}
+                  <span>${pwaPromptReady ? "Install on Home Screen" : "Install KirayaHub App"}</span>
+                </button>
+              </div>`
+        }
+        <div class="pt-4 border-t border-white/10 flex items-center justify-end">
+          <button type="button" data-profile-back="true" data-testid="profile-subpage-cancel-btn" class="kh-profile-cancel-btn h-11 sm:h-10 px-4 rounded-xl text-sm font-semibold cursor-pointer">Back to Profile</button>
         </div>
       </div>`;
   } else {

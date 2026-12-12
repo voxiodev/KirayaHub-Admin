@@ -313,7 +313,7 @@ function renderLoginScreen() {
                   ${state.loginRememberSession ? "checked" : ""}
                   ${state.loginVerifying ? "disabled" : ""}
                 />
-                <span>Remember this session</span>
+                <span>Remember Me</span>
               </label>
               <button
                 type="button"
@@ -371,14 +371,19 @@ function renderApp() {
   refreshIcons();
 }
 
-async function handleLogin(rawUsername, rawPassword) {
+async function handleLogin(rawUsername, rawPassword, rememberOverride) {
   const trimmedUser = String(rawUsername || "").trim();
+  const rememberSession =
+    typeof rememberOverride === "boolean"
+      ? rememberOverride
+      : Boolean(state.loginRememberSession);
   // 1. Unsubscribe any old session listener
   khSingleDeviceSession.unsubscribe();
   // 2. Clear any stale kickedFlag before verifying credentials
   khSingleDeviceSession.clearKickedFlag();
 
-  await configureFirebaseSessionPersistence();
+  // Configure Firebase Auth persistence matching Remember Me (LOCAL vs SESSION)
+  await configureFirebaseSessionPersistence(rememberSession);
   let liveUsers = state.users;
   try {
     const [fetchedUsers, directMatch] = await Promise.all([
@@ -407,12 +412,11 @@ async function handleLogin(rawUsername, rawPassword) {
     } catch {}
   }
 
-  // 4. Create new sessionId and save to localStorage before writing Firebase
+  // 4. Create new sessionId and store in localStorage (Remember Me) or sessionStorage (current session only)
   const acc = evalResult.account;
   const sessionId = khSingleDeviceSession.createSessionId();
-  khSingleDeviceSession.saveLocalSessionId(sessionId);
+  khSingleDeviceSession.saveLocalSessionId(sessionId, { remember: rememberSession });
   const deviceId = getOrCreateDeviceId();
-  const rememberSession = Boolean(state.loginRememberSession);
   const newSession = {
     id: acc.id,
     userId: acc.userId,
@@ -425,6 +429,7 @@ async function handleLogin(rawUsername, rawPassword) {
     sessionToken: sessionId,
     deviceId,
     rememberSession,
+    persistenceMode: rememberSession ? "local" : "session",
   };
   state.session = newSession;
   persistSession(newSession, { remember: rememberSession });
@@ -540,7 +545,7 @@ document.addEventListener("submit", async (e) => {
   }
   state.loginVerifying = true;
   renderApp();
-  const res = await handleLogin(state.loginUsername, state.loginPassword);
+  const res = await handleLogin(state.loginUsername, state.loginPassword, state.loginRememberSession);
   if (!res.ok) {
     state.loginVerifying = false;
     state.loginError = res.error;
@@ -570,15 +575,20 @@ async function bootstrapLogin() {
   }
   renderApp();
 
-  const users = await fetchFirebaseUsers(state.users);
-  state.users = users;
-
   if (state.pendingBootSession) {
     const bootSess = state.pendingBootSession;
-    const [authReloadRes, remoteActiveToken] = await Promise.all([
+    await configureFirebaseSessionPersistence(Boolean(bootSess.rememberSession));
+    const [users, directMatch, authReloadRes, remoteActiveToken] = await Promise.all([
+      fetchFirebaseUsers(state.users),
+      lookupFirebaseUserByUsername(bootSess.username).catch(() => null),
       reloadFirebaseAuthAndVerifyToken(),
       khSingleDeviceSession.fetchRemoteActiveSessionId(bootSess.username),
     ]);
+    const mergedUsers = Array.isArray(users) ? [...users] : [];
+    if (directMatch && directMatch.id && !mergedUsers.some((u) => u && u.id === directMatch.id)) {
+      mergedUsers.push(directMatch);
+    }
+    state.users = mergedUsers;
     const sessionCheck = verifySingleDeviceSessionOnLoad({
       localSession: bootSess,
       remoteActiveSessionToken: remoteActiveToken,
@@ -596,9 +606,13 @@ async function bootstrapLogin() {
       renderApp();
       return;
     }
+    persistSession(bootSess, { remember: Boolean(bootSess.rememberSession) });
     window.location.replace(PAGE_ROUTES.home);
     return;
   }
+
+  const users = await fetchFirebaseUsers(state.users);
+  state.users = users;
 
   if (state.loginVerifying) {
     state.loginVerifying = false;

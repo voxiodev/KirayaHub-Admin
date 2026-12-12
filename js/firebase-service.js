@@ -317,13 +317,20 @@ function getFirebaseAuth() {
   }
 }
 
-async function configureFirebaseSessionPersistence() {
+function resolveFirebaseAuthPersistenceMode(rememberMe) {
+  return Boolean(rememberMe) ? "local" : "session";
+}
+
+async function configureFirebaseSessionPersistence(rememberMe = false) {
   const auth = getFirebaseAuth();
   if (!auth || typeof auth.setPersistence !== "function") return;
   try {
-    const sessionPersistence =
-      window.firebase?.auth?.Auth?.Persistence?.SESSION || "session";
-    await withFastFirestoreTimeout(auth.setPersistence(sessionPersistence), 1200);
+    const mode = resolveFirebaseAuthPersistenceMode(rememberMe);
+    const targetPersistence =
+      mode === "local"
+        ? window.firebase?.auth?.Auth?.Persistence?.LOCAL || "local"
+        : window.firebase?.auth?.Auth?.Persistence?.SESSION || "session";
+    await withFastFirestoreTimeout(auth.setPersistence(targetPersistence), 1500);
   } catch {}
 }
 
@@ -543,15 +550,17 @@ function subscribeFirebaseAdmins(onUpdate) {
 }
 
 async function fetchFirebaseUsers(fallbackUsers) {
+  const cachedFallback = loadLocalFallback(STORAGE_KEYS.LOCAL_USERS, fallbackUsers);
   const db = getFirebaseDb();
-  if (!db) return loadLocalFallback(STORAGE_KEYS.LOCAL_USERS, fallbackUsers);
+  if (!db) return cachedFallback;
   try {
     const cols = [FIREBASE_COLLECTIONS.PRIMARY_USERS, FIREBASE_COLLECTIONS.FALLBACK_USERS];
     const results = await Promise.allSettled(
-      cols.map((colName) => withFastFirestoreTimeout(getDocs(collection(db, colName)), 1400))
+      cols.map((colName) => withFastFirestoreTimeout(getDocs(collection(db, colName)), 2500))
     );
     const primaryDocs = [];
     const fallbackDocs = [];
+    const primaryOk = results[0]?.status === "fulfilled" && Boolean(results[0]?.value);
     results.forEach((res, idx) => {
       if (res.status === "fulfilled" && res.value) {
         const targetArr = idx === 0 ? primaryDocs : fallbackDocs;
@@ -561,15 +570,23 @@ async function fetchFirebaseUsers(fallbackUsers) {
         });
       }
     });
+    // If primary admins collection timed out on cold mobile boot, preserve cached admins to avoid false logout
+    if (!primaryOk && Array.isArray(cachedFallback) && cachedFallback.length > 0) {
+      for (const u of cachedFallback) {
+        if (u && (u.role === "admin" || u.role === "manager" || u.role === "viewer")) {
+          primaryDocs.push(u);
+        }
+      }
+    }
     const list = mergeManagedUserCollections(primaryDocs, fallbackDocs);
     if (list.length > 0) {
       saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, list);
       khSessionCacheWrite(KH_SESSION_CACHE_KEYS.USERS, list);
       return list;
     }
-    return loadLocalFallback(STORAGE_KEYS.LOCAL_USERS, fallbackUsers);
+    return cachedFallback;
   } catch {
-    return loadLocalFallback(STORAGE_KEYS.LOCAL_USERS, fallbackUsers);
+    return cachedFallback;
   }
 }
 
@@ -1007,18 +1024,31 @@ const khSingleDeviceSession = (() => {
 
   function readLocalSessionId() {
     try {
-      const val = window.localStorage.getItem(STORAGE_KEYS.SESSION_ID);
-      return val && val.trim() ? val.trim() : "";
+      const localVal = window.localStorage.getItem(STORAGE_KEYS.SESSION_ID);
+      if (localVal && localVal.trim()) return localVal.trim();
+      const sessionVal = window.sessionStorage.getItem(STORAGE_KEYS.SESSION_ID);
+      return sessionVal && sessionVal.trim() ? sessionVal.trim() : "";
     } catch {
       return "";
     }
   }
 
-  function saveLocalSessionId(sessionId) {
+  function saveLocalSessionId(sessionId, opts = {}) {
     const clean = String(sessionId || "").trim();
+    const remember = Boolean(opts && opts.remember);
     try {
-      if (clean) window.localStorage.setItem(STORAGE_KEYS.SESSION_ID, clean);
-      else window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+      if (clean) {
+        if (remember) {
+          window.localStorage.setItem(STORAGE_KEYS.SESSION_ID, clean);
+          window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+        } else {
+          window.sessionStorage.setItem(STORAGE_KEYS.SESSION_ID, clean);
+          window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+        }
+      } else {
+        window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+        window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+      }
     } catch {}
     return clean;
   }
@@ -1026,6 +1056,9 @@ const khSingleDeviceSession = (() => {
   function clearLocalSessionId() {
     try {
       window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
+    } catch {}
+    try {
+      window.sessionStorage.removeItem(STORAGE_KEYS.SESSION_ID);
     } catch {}
   }
 
@@ -1070,7 +1103,7 @@ const khSingleDeviceSession = (() => {
     const ref = getSessionDocRef(db, username);
     if (!ref) return null;
     try {
-      const snap = await getDoc(ref);
+      const snap = await withFastFirestoreTimeout(getDoc(ref), 3500);
       if (snap && snap.exists()) {
         return extractSessionId(snap.data());
       }

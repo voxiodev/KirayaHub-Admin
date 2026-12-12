@@ -28,10 +28,8 @@ function isRunningStandalonePwa(win, nav) {
   return false;
 }
 
-function shouldShowPwaInstallBanner({ isInstalled = false, dismissedUntilMs = 0, nowMs = Date.now() }) {
-  if (isInstalled) return false;
-  if (Number(dismissedUntilMs) > Number(nowMs)) return false;
-  return true;
+function shouldShowPwaInstallBanner() {
+  return false;
 }
 
 function shouldShowPwaInstallCard({ isInstalled = false }) {
@@ -410,7 +408,7 @@ function generateKirayaHubCanvasIcon(size, options = {}) {
       if (!(btn instanceof HTMLElement)) return;
       btn.style.display = showInstallCard ? "" : "none";
     });
-    const appTabCards = document.querySelectorAll('[data-testid="ap-app-card-pwa"]');
+    const appTabCards = document.querySelectorAll('[data-testid="ap-app-card-pwa"], [data-testid="profile-menu-item-appDownload"]');
     appTabCards.forEach((card) => {
       if (!(card instanceof HTMLElement)) return;
       card.hidden = !showInstallCard;
@@ -440,72 +438,8 @@ function generateKirayaHubCanvasIcon(size, options = {}) {
     const host = ensurePwaHost();
     if (!host) return;
 
-    const isLoginPage = document.body?.getAttribute("data-page") === "login";
-    const showBanner = shouldShowPwaInstallBanner({
-      isInstalled: pwaState.isInstalled,
-      dismissedUntilMs: pwaState.dismissedUntilMs,
-      nowMs: Date.now(),
-    });
-
-    const actionMode = resolvePwaInstallActionMode({
-      hasDeferredPrompt: Boolean(pwaState.deferredPrompt),
-      platform: pwaState.platform,
-    });
-
-    const ctaLabel =
-      actionMode === "native-prompt"
-        ? "Install App"
-        : pwaState.platform === "ios"
-        ? "Install on iOS"
-        : "Install App";
-
     const iconSrc = generatedIcons.icon192;
-
-    const bannerHtml = showBanner
-      ? `
-        <aside
-          role="region"
-          aria-label="Install KirayaHub App Suggestion"
-          data-testid="pwa-install-banner"
-          data-pwa-mode="${escapePwaHtml(actionMode)}"
-          class="kh-pwa-banner ${isLoginPage ? "kh-pwa-banner-login" : ""}"
-        >
-          <div class="kh-pwa-banner-top">
-            <img src="${escapePwaHtml(iconSrc)}" data-kh-pwa-logo="true" alt="KirayaHub App Icon" class="kh-pwa-app-icon" width="44" height="44" />
-            <div class="kh-pwa-banner-copy">
-              <div class="kh-pwa-banner-title">Install KirayaHub App</div>
-              <div class="kh-pwa-banner-sub">One-tap home screen launch, full-screen view &amp; offline support.</div>
-            </div>
-            <button
-              type="button"
-              data-pwa-action="dismiss"
-              data-testid="pwa-install-dismiss"
-              aria-label="Dismiss app install suggestion"
-              class="kh-pwa-close-btn"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-            </button>
-          </div>
-          <div class="kh-pwa-banner-actions">
-            <button
-              type="button"
-              data-pwa-action="install"
-              data-testid="pwa-install-cta"
-              class="kh-pwa-install-btn"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-              <span>${escapePwaHtml(ctaLabel)}</span>
-            </button>
-            <button
-              type="button"
-              data-pwa-action="dismiss"
-              class="kh-pwa-later-btn"
-            >
-              Not now
-            </button>
-          </div>
-        </aside>`
-      : "";
+    const bannerHtml = "";
 
     // Manual guide modal is shown ONLY on iOS Safari (never on Android!)
     let guideModalHtml = "";

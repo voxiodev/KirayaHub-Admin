@@ -4938,7 +4938,6 @@ const ADMIN_PANEL_VALID_TABS = new Set([
   "utr",
   "tickets",
   "contact",
-  "apps",
 ]);
 
 function normalizeAdminPanelTab(tab) {
