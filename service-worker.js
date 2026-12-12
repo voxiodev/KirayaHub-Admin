@@ -5,24 +5,24 @@
  * ========================================================================== */
 "use strict";
 
-const KH_SW_CACHE = "kirayahub-pwa-v3";
+const KH_SW_CACHE = "kirayahub-pwa-v4";
 const KH_CORE_ASSETS = [
-  "/",
-  "/index.html",
-  "/home.html",
-  "/flat.html",
-  "/alerts.html",
-  "/land.html",
-  "/profile.html",
-  "/manifest.json",
-  "/icon.svg",
-  "/apple-touch-icon.png",
-  "/pwa-192x192.png",
-  "/pwa-512x512.png",
-  "/css/styles.css",
-  "/js/config.js",
-  "/js/utils.js",
-  "/js/pwa-install.js",
+  "./",
+  "./index.html",
+  "./home.html",
+  "./flat.html",
+  "./alerts.html",
+  "./land.html",
+  "./profile.html",
+  "./manifest.json",
+  "./icon.svg",
+  "./apple-touch-icon.png",
+  "./pwa-192x192.png",
+  "./pwa-512x512.png",
+  "./css/styles.css",
+  "./js/config.js",
+  "./js/utils.js",
+  "./js/pwa-install.js",
 ];
 
 self.addEventListener("install", (event) => {
@@ -93,7 +93,7 @@ self.addEventListener("fetch", (event) => {
   const isCodeOrDoc =
     req.mode === "navigate" ||
     /\.(html|js|css|json)$/i.test(url.pathname) ||
-    url.pathname === "/";
+    url.pathname.endsWith("/");
 
   const networkPromise = isCodeOrDoc
     ? fetch(req.url, { cache: "no-store", credentials: "same-origin" })
@@ -112,7 +112,10 @@ self.addEventListener("fetch", (event) => {
         const cached = await caches.match(req, { ignoreSearch: true });
         if (cached) return cached;
         if (req.mode === "navigate") {
-          const fallback = (await caches.match("/home.html")) || (await caches.match("/index.html"));
+          const fallback =
+            (await caches.match("./home.html")) ||
+            (await caches.match("./index.html")) ||
+            (await caches.match("./"));
           if (fallback) return fallback;
         }
         return new Response("Offline", { status: 503, statusText: "Offline" });

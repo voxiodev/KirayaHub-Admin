@@ -1,5 +1,6 @@
 /* ============================================================================
- * KIRAYAHUB — PWA INSTALL SUGGESTION, SERVICE WORKER & OFFLINE INDICATOR
+ * KIRAYAHUB — STANDALONE PWA ENGINE (CANVAS PNG ICONS, DYNAMIC BLOB MANIFEST,
+ * DIRECT NATIVE INSTALL, NETWORK-FIRST AUTO-UPDATES & STANDALONE AUTO-HIDE)
  * ========================================================================== */
 "use strict";
 
@@ -40,56 +41,84 @@ function shouldShowPwaInstallCard({ isInstalled = false }) {
 function resolvePwaInstallActionMode({ hasDeferredPrompt = false, platform = "desktop" }) {
   if (hasDeferredPrompt) return "native-prompt";
   if (platform === "ios") return "ios-guide";
-  return "browser-guide";
+  return "native-wait";
 }
 
-function buildPwaInstallGuideSteps(platform, options = {}) {
-  const isEmbeddedIframe = Boolean(options && options.isEmbeddedIframe);
-  if (isEmbeddedIframe) {
-    return {
-      title: "Open Direct Site to Install App",
-      subtitle: "Mobile browsers block one-tap app installation inside embedded previews. Open this site directly in Chrome or Safari:",
-      steps: [
-        "Copy the site link below and open it directly in Chrome (Android) or Safari (iPhone).",
-        "Tap \"Install KirayaHub App\" — the mobile home-screen install popup will appear automatically.",
-        "Tap \"Install\" to add KirayaHub directly to your mobile home screen.",
-      ],
-      showCopyLink: true,
-    };
+function shouldShowManualGuideModal({ platform = "desktop", hasDeferredPrompt = false }) {
+  if (hasDeferredPrompt) return false;
+  if (platform === "ios") return true;
+  return false;
+}
+
+function resolvePwaBaseUrl(currentHref) {
+  try {
+    return new URL("./", String(currentHref || "http://localhost/")).href;
+  } catch {
+    return "./";
   }
+}
+
+function buildDynamicPwaManifestObject(baseHref, icons = {}) {
+  const resolvedBase = resolvePwaBaseUrl(baseHref);
+  const icon192 = String(icons.icon192 || "./pwa-192x192.png");
+  const icon512 = String(icons.icon512 || "./pwa-512x512.png");
+  const maskable512 = String(icons.maskable512 || icon512);
+  return {
+    id: resolvedBase,
+    name: "KirayaHub",
+    short_name: "KirayaHub",
+    description:
+      "KirayaHub Admin Control Panel for managing properties, flats, utility billing, tenant KYC, and UPI QR receipts.",
+    start_url: resolvedBase,
+    scope: resolvedBase,
+    display: "standalone",
+    display_override: ["standalone", "minimal-ui"],
+    orientation: "portrait-primary",
+    theme_color: "#007BFF",
+    background_color: "#070d19",
+    prefer_related_applications: false,
+    categories: ["business", "finance", "productivity"],
+    icons: [
+      {
+        src: icon192,
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: icon512,
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: maskable512,
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
+      },
+    ],
+  };
+}
+
+function buildPwaInstallGuideSteps(platform) {
   if (platform === "ios") {
     return {
       title: "Install KirayaHub on iPhone / iPad",
-      subtitle: "Add KirayaHub to your Home Screen for full-screen app access.",
+      subtitle: "Add KirayaHub to your Home Screen for full-screen standalone app access.",
       steps: [
         "Tap the Share button (square with upward arrow) in the Safari toolbar.",
         "Scroll down and tap \"Add to Home Screen\".",
         "Tap \"Add\" in the top-right corner to install KirayaHub.",
       ],
-      showCopyLink: false,
-    };
-  }
-  if (platform === "android") {
-    return {
-      title: "Install KirayaHub on Android",
-      subtitle: "Add KirayaHub to your mobile home screen for one-tap full-screen launch.",
-      steps: [
-        "Open this website in Google Chrome on your Android phone.",
-        "Tap the 3-dot menu (⋮) in the top-right corner of Chrome.",
-        "Tap \"Install app\" (or \"Add to Home screen\") and confirm \"Install\".",
-      ],
-      showCopyLink: false,
     };
   }
   return {
     title: "Install KirayaHub App",
-    subtitle: "Launch KirayaHub in its own dedicated window with faster access.",
+    subtitle: "Launch KirayaHub directly from your home screen.",
     steps: [
-      "Click the Install icon (monitor with down arrow) in your browser address bar.",
-      "Or open the browser menu (three dots) and select \"Save and share\" -> \"Install KirayaHub\".",
-      "Click \"Install\" to pin KirayaHub to your desktop or taskbar.",
+      "Tap \"Install KirayaHub App\" to launch native installation.",
     ],
-    showCopyLink: false,
   };
 }
 
@@ -122,6 +151,110 @@ function computeSimpleContentHash(text) {
   return (hash >>> 0).toString(36);
 }
 
+function generateKirayaHubCanvasIcon(size, options = {}) {
+  if (typeof document === "undefined") return "";
+  const dim = Math.max(48, Number(size) || 192);
+  const maskable = Boolean(options && options.maskable);
+  const canvas = document.createElement("canvas");
+  canvas.width = dim;
+  canvas.height = dim;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+
+  const drawRoundedRect = (x, y, w, h, r) => {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  };
+
+  // Rich KirayaHub blue gradient background (full-bleed for maskable, rounded square otherwise)
+  const bgGrad = ctx.createLinearGradient(0, 0, dim, dim);
+  bgGrad.addColorStop(0, "#0ea5e9");
+  bgGrad.addColorStop(0.45, "#007BFF");
+  bgGrad.addColorStop(1, "#0047B3");
+
+  if (maskable) {
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, dim, dim);
+  } else {
+    drawRoundedRect(0, 0, dim, dim, dim * 0.22);
+    ctx.fillStyle = bgGrad;
+    ctx.fill();
+
+    // Subtle crisp inner highlight border
+    ctx.save();
+    drawRoundedRect(dim * 0.03, dim * 0.03, dim * 0.94, dim * 0.94, dim * 0.2);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.lineWidth = Math.max(1.5, dim * 0.015);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Scale inner artwork neatly inside safe zone (extra padding for maskable adaptive crop)
+  const scale = maskable ? 0.74 : 0.86;
+  ctx.save();
+  ctx.translate(dim / 2, dim / 2);
+  ctx.scale(scale, scale);
+
+  // White pitched-roof house / building icon in upper center
+  const houseTopY = -dim * 0.34;
+  const roofEaveY = -dim * 0.13;
+  const houseBottomY = dim * 0.08;
+  const roofHalfW = dim * 0.27;
+  const wallHalfW = dim * 0.19;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  // Roof chevron (thick crisp white pitched roof)
+  ctx.beginPath();
+  ctx.moveTo(-roofHalfW, roofEaveY);
+  ctx.lineTo(0, houseTopY);
+  ctx.lineTo(roofHalfW, roofEaveY);
+  ctx.lineWidth = Math.max(6, dim * 0.055);
+  ctx.stroke();
+
+  // Chimney accent on right roof slope
+  ctx.fillRect(dim * 0.11, houseTopY + dim * 0.05, dim * 0.055, dim * 0.11);
+
+  // Building walls body
+  drawRoundedRect(-wallHalfW, roofEaveY - dim * 0.01, wallHalfW * 2, houseBottomY - roofEaveY + dim * 0.01, dim * 0.03);
+  ctx.fill();
+
+  // Blue windows & central door cutout inside white house
+  ctx.fillStyle = "#0066E6";
+  const winW = dim * 0.062;
+  const winH = dim * 0.058;
+  drawRoundedRect(-dim * 0.125, roofEaveY + dim * 0.045, winW, winH, dim * 0.012);
+  ctx.fill();
+  drawRoundedRect(dim * 0.063, roofEaveY + dim * 0.045, winW, winH, dim * 0.012);
+  ctx.fill();
+  drawRoundedRect(-dim * 0.04, roofEaveY + dim * 0.095, dim * 0.08, houseBottomY - (roofEaveY + dim * 0.095), dim * 0.018);
+  ctx.fill();
+
+  // Crisp bold "KH" monogram beneath the house icon
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `800 ${Math.round(dim * 0.23)}px "Bricolage Grotesque", "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("KH", 0, dim * 0.255);
+
+  ctx.restore();
+
+  try {
+    return canvas.toDataURL("image/png");
+  } catch {
+    return "";
+  }
+}
+
 (function initKirayaHubPwa() {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
@@ -131,6 +264,68 @@ function computeSimpleContentHash(text) {
   } catch {
     isEmbeddedIframe = true;
   }
+
+  // Generate real PNG icons via HTML5 Canvas immediately on load so logo never breaks on GitHub Pages
+  const generatedIcons = {
+    icon192: generateKirayaHubCanvasIcon(192, { maskable: false }) || "./pwa-192x192.png",
+    icon512: generateKirayaHubCanvasIcon(512, { maskable: false }) || "./pwa-512x512.png",
+    maskable512: generateKirayaHubCanvasIcon(512, { maskable: true }) || "./pwa-maskable-512x512.png",
+    appleTouch180: generateKirayaHubCanvasIcon(180, { maskable: true }) || "./apple-touch-icon.png",
+  };
+
+  let dynamicManifestBlobUrl = "";
+
+  function injectDynamicCanvasManifestAndIcons() {
+    if (!document.head) return;
+
+    // Update favicon & apple-touch-icon with crisp Canvas-generated PNGs
+    if (generatedIcons.appleTouch180.startsWith("data:image/png")) {
+      let appleLink = document.querySelector('link[rel="apple-touch-icon"]');
+      if (!appleLink) {
+        appleLink = document.createElement("link");
+        appleLink.rel = "apple-touch-icon";
+        document.head.appendChild(appleLink);
+      }
+      appleLink.href = generatedIcons.appleTouch180;
+    }
+
+    if (generatedIcons.icon192.startsWith("data:image/png")) {
+      let favLink = document.querySelector('link[rel="icon"]');
+      if (!favLink) {
+        favLink = document.createElement("link");
+        favLink.rel = "icon";
+        document.head.appendChild(favLink);
+      }
+      favLink.type = "image/png";
+      favLink.href = generatedIcons.icon192;
+    }
+
+    // Build and inject dynamic manifest.json Blob URL embedding the Canvas PNG Data URLs
+    try {
+      const manifestObj = buildDynamicPwaManifestObject(window.location.href, generatedIcons);
+      const manifestBlob = new Blob([JSON.stringify(manifestObj, null, 2)], {
+        type: "application/manifest+json",
+      });
+      const blobUrl = URL.createObjectURL(manifestBlob);
+      if (dynamicManifestBlobUrl && dynamicManifestBlobUrl !== blobUrl) {
+        try {
+          URL.revokeObjectURL(dynamicManifestBlobUrl);
+        } catch {}
+      }
+      dynamicManifestBlobUrl = blobUrl;
+
+      let manifestLink = document.querySelector('link[rel="manifest"]');
+      if (!manifestLink) {
+        manifestLink = document.createElement("link");
+        manifestLink.rel = "manifest";
+        document.head.appendChild(manifestLink);
+      }
+      manifestLink.removeAttribute("crossorigin");
+      manifestLink.href = blobUrl;
+    } catch {}
+  }
+
+  injectDynamicCanvasManifestAndIcons();
 
   const pwaState = {
     deferredPrompt: window.__khDeferredInstallPrompt || null,
@@ -197,7 +392,18 @@ function computeSimpleContentHash(text) {
     return host;
   }
 
+  function syncCanvasLogoImages() {
+    if (!generatedIcons.icon192) return;
+    const logoImgs = document.querySelectorAll('img[data-kh-pwa-logo="true"]');
+    logoImgs.forEach((img) => {
+      if (img instanceof HTMLImageElement && img.src !== generatedIcons.icon192) {
+        img.src = generatedIcons.icon192;
+      }
+    });
+  }
+
   function syncInstallTriggerButtons() {
+    syncCanvasLogoImages();
     const showInstallCard = shouldShowPwaInstallCard({ isInstalled: pwaState.isInstalled });
     const headerBtns = document.querySelectorAll('[data-testid="pwa-header-install-btn"]');
     headerBtns.forEach((btn) => {
@@ -253,6 +459,8 @@ function computeSimpleContentHash(text) {
         ? "Install on iOS"
         : "Install App";
 
+    const iconSrc = generatedIcons.icon192;
+
     const bannerHtml = showBanner
       ? `
         <aside
@@ -263,7 +471,7 @@ function computeSimpleContentHash(text) {
           class="kh-pwa-banner ${isLoginPage ? "kh-pwa-banner-login" : ""}"
         >
           <div class="kh-pwa-banner-top">
-            <img src="/pwa-192x192.png" alt="KirayaHub App Icon" class="kh-pwa-app-icon" width="44" height="44" />
+            <img src="${escapePwaHtml(iconSrc)}" data-kh-pwa-logo="true" alt="KirayaHub App Icon" class="kh-pwa-app-icon" width="44" height="44" />
             <div class="kh-pwa-banner-copy">
               <div class="kh-pwa-banner-title">Install KirayaHub App</div>
               <div class="kh-pwa-banner-sub">One-tap home screen launch, full-screen view &amp; offline support.</div>
@@ -299,12 +507,17 @@ function computeSimpleContentHash(text) {
         </aside>`
       : "";
 
+    // Manual guide modal is shown ONLY on iOS Safari (never on Android!)
     let guideModalHtml = "";
-    if (pwaState.guideOpen && !pwaState.isInstalled) {
-      const guide = buildPwaInstallGuideSteps(pwaState.platform, {
-        isEmbeddedIframe: pwaState.isEmbeddedIframe,
-      });
-      const hasReadyNativePrompt = Boolean(pwaState.deferredPrompt);
+    if (
+      pwaState.guideOpen &&
+      !pwaState.isInstalled &&
+      shouldShowManualGuideModal({
+        platform: pwaState.platform,
+        hasDeferredPrompt: Boolean(pwaState.deferredPrompt),
+      })
+    ) {
+      const guide = buildPwaInstallGuideSteps(pwaState.platform);
       guideModalHtml = `
         <div
           role="dialog"
@@ -317,7 +530,7 @@ function computeSimpleContentHash(text) {
           <div class="kh-pwa-guide-card">
             <div class="kh-pwa-guide-head">
               <div class="kh-pwa-guide-brand">
-                <img src="/pwa-192x192.png" alt="KirayaHub" class="kh-pwa-app-icon" width="42" height="42" />
+                <img src="${escapePwaHtml(iconSrc)}" data-kh-pwa-logo="true" alt="KirayaHub" class="kh-pwa-app-icon" width="42" height="42" />
                 <div>
                   <h3 class="kh-pwa-guide-title">${escapePwaHtml(guide.title)}</h3>
                   <p class="kh-pwa-guide-sub">${escapePwaHtml(guide.subtitle)}</p>
@@ -327,11 +540,6 @@ function computeSimpleContentHash(text) {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
               </button>
             </div>
-            ${
-              hasReadyNativePrompt
-                ? `<button type="button" data-pwa-action="install" data-testid="pwa-guide-native-install-btn" class="kh-pwa-guide-done-btn">Install Now (One-Tap)</button>`
-                : ""
-            }
             <ol class="kh-pwa-guide-steps">
               ${guide.steps
                 .map(
@@ -344,12 +552,7 @@ function computeSimpleContentHash(text) {
                 .join("")}
             </ol>
             <div class="kh-pwa-banner-actions">
-              ${
-                guide.showCopyLink
-                  ? `<button type="button" data-pwa-action="copy-url" data-testid="pwa-copy-url-btn" class="kh-pwa-install-btn">Copy Site Link</button>`
-                  : ""
-              }
-              <button type="button" data-pwa-action="close-guide" data-testid="pwa-guide-close-btn" class="${guide.showCopyLink ? "kh-pwa-later-btn" : "kh-pwa-guide-done-btn"}">
+              <button type="button" data-pwa-action="close-guide" data-testid="pwa-guide-close-btn" class="kh-pwa-guide-done-btn">
                 Got it
               </button>
             </div>
@@ -370,13 +573,16 @@ function computeSimpleContentHash(text) {
 
   async function triggerInstallFlow() {
     if (pwaState.isInstalled) return false;
+
+    // 1. Direct native browser install dialog (Android Chrome / Desktop Chromium)
     let promptEvent = pwaState.deferredPrompt || window.__khDeferredInstallPrompt || null;
-    if (!promptEvent && pwaState.platform !== "ios" && !pwaState.isEmbeddedIframe) {
-      promptEvent = await waitForDeferredPrompt(900);
+    if (!promptEvent && pwaState.platform !== "ios") {
+      promptEvent = await waitForDeferredPrompt(1200);
     }
     if (promptEvent) {
       pwaState.deferredPrompt = null;
       window.__khDeferredInstallPrompt = null;
+      pwaState.guideOpen = false;
       try {
         await promptEvent.prompt();
         const choice = await promptEvent.userChoice;
@@ -393,8 +599,29 @@ function computeSimpleContentHash(text) {
       renderPwaUi();
       return false;
     }
-    pwaState.guideOpen = true;
+
+    // 2. iOS Safari fallback (WebKit has no beforeinstallprompt)
+    if (
+      shouldShowManualGuideModal({
+        platform: pwaState.platform,
+        hasDeferredPrompt: false,
+      })
+    ) {
+      pwaState.guideOpen = true;
+      renderPwaUi();
+      return false;
+    }
+
+    // 3. Android / Chromium where native prompt is not yet available: NEVER show 3-step manual popup
+    pwaState.guideOpen = false;
     renderPwaUi();
+    if (typeof window.showToast === "function") {
+      window.showToast(
+        pwaState.isEmbeddedIframe
+          ? "Open this site directly in Chrome to launch native app installation."
+          : "Preparing native install — wait a moment and tap Install again (or open from Home Screen if already installed)."
+      );
+    }
     return false;
   }
 
@@ -420,15 +647,6 @@ function computeSimpleContentHash(text) {
       } else if (action === "close-guide") {
         pwaState.guideOpen = false;
         renderPwaUi();
-      } else if (action === "copy-url") {
-        const directUrl = window.location.origin + "/";
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          navigator.clipboard.writeText(directUrl).then(() => {
-            if (typeof window.showToast === "function") {
-              window.showToast("Site link copied — paste in Chrome or Safari to install.");
-            }
-          }).catch(() => {});
-        }
       }
       return;
     }
@@ -501,8 +719,7 @@ function computeSimpleContentHash(text) {
 
   async function fetchLiveWebsiteFingerprint() {
     if (typeof fetch !== "function" || navigator.onLine === false) return "";
-    const pagePath = window.location.pathname === "/" ? "/index.html" : window.location.pathname;
-    const probeUrls = [pagePath, "/css/styles.css", "/js/layout-shared.js", "/manifest.json"];
+    const probeUrls = ["./", "./css/styles.css", "./js/layout-shared.js", "./manifest.json"];
     const parts = [];
     for (const url of probeUrls) {
       try {
@@ -599,9 +816,9 @@ function computeSimpleContentHash(text) {
       }
     });
 
-    // Register /service-worker.js immediately (do not wait for slow mobile CDN resources on window.load)
+    // Register relative ./service-worker.js immediately for GitHub Pages subpath compatibility
     navigator.serviceWorker
-      .register("/service-worker.js", { scope: "/", updateViaCache: "none" })
+      .register("./service-worker.js", { scope: "./", updateViaCache: "none" })
       .then((reg) => {
         swRegistration = reg;
         if (reg.waiting) {
@@ -649,6 +866,8 @@ function computeSimpleContentHash(text) {
       hasDeferredPrompt: Boolean(pwaState.deferredPrompt),
       autoUpdateEnabled: true,
     }),
+    getAppIconDataUrl: () => generatedIcons.icon192,
+    getManifestBlobUrl: () => dynamicManifestBlobUrl,
     setDeferredPrompt,
     triggerInstall: triggerInstallFlow,
     dismissBanner: dismissInstallBanner,

@@ -1111,11 +1111,17 @@ function renderAdminControlOverlayPanel(properties, flats) {
         window.navigator?.standalone === true);
     const pwaInstalled = Boolean(pwaInfo.isInstalled) || isStandaloneRuntime;
     const pwaPromptReady = Boolean(pwaInfo.hasDeferredPrompt);
+    const pwaLogoSrc =
+      (typeof window !== "undefined" &&
+        window.khPwaInstall &&
+        typeof window.khPwaInstall.getAppIconDataUrl === "function" &&
+        window.khPwaInstall.getAppIconDataUrl()) ||
+      "./pwa-192x192.png";
     const pwaInstallCardHtml = pwaInstalled
       ? ""
       : `<div class="kh-ap-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4" data-testid="ap-app-card-pwa">
           <div class="flex items-center gap-3.5 min-w-0">
-            <img src="/pwa-192x192.png" alt="KirayaHub App Icon" width="48" height="48" class="h-12 w-12 rounded-2xl shrink-0 shadow-sm" />
+            <img src="${esc(pwaLogoSrc)}" data-kh-pwa-logo="true" alt="KirayaHub App Icon" width="48" height="48" class="h-12 w-12 rounded-2xl shrink-0 shadow-sm" />
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="text-sm font-extrabold text-slate-900">KirayaHub Admin Web App</h3>

@@ -21,18 +21,19 @@ function loadPwaHelpers() {
     Array,
     Object,
     JSON,
+    URL,
   });
   vm.runInContext(src, ctx, { filename: "js/pwa-install.js" });
   return ctx;
 }
 
-test("manifest.json meets W3C & Chromium PWA installability requirements with separate any/maskable icons", () => {
+test("manifest.json uses GitHub Pages relative paths (./) with standalone display and separate any/maskable icons", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
-  assert.equal(manifest.id, "/");
+  assert.equal(manifest.id, "./");
   assert.equal(manifest.name, "KirayaHub");
   assert.equal(manifest.short_name, "KirayaHub");
-  assert.equal(manifest.start_url, "/");
-  assert.equal(manifest.scope, "/");
+  assert.equal(manifest.start_url, "./");
+  assert.equal(manifest.scope, "./");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.prefer_related_applications, false, "prefer_related_applications must be false for Android WebAPK install");
   assert.ok(Array.isArray(manifest.display_override) && manifest.display_override.includes("standalone"));
@@ -44,9 +45,9 @@ test("manifest.json meets W3C & Chromium PWA installability requirements with se
   const icon192 = manifest.icons.find((i) => i.sizes === "192x192" && i.purpose === "any");
   const icon512 = manifest.icons.find((i) => i.sizes === "512x512" && i.purpose === "any");
   const maskable512 = manifest.icons.find((i) => i.sizes === "512x512" && i.purpose === "maskable");
-  assert.ok(icon192, "Expected 192x192 any PNG icon");
-  assert.ok(icon512, "Expected 512x512 any PNG icon");
-  assert.ok(maskable512, "Expected 512x512 maskable PNG icon");
+  assert.equal(icon192?.src, "./pwa-192x192.png");
+  assert.equal(icon512?.src, "./pwa-512x512.png");
+  assert.equal(maskable512?.src, "./pwa-maskable-512x512.png");
   assert.ok(
     !manifest.icons.some((i) => String(i.purpose || "").includes("any") && String(i.purpose || "").includes("maskable")),
     "any and maskable purposes must stay separate"
@@ -68,21 +69,22 @@ test("PWA PNG icons and Apple touch icon exist with exact valid PNG headers and 
   }
 });
 
-test("all 6 HTML entry pages wire credentialed manifest, early beforeinstallprompt capture, apple-touch-icon PNG, theme-color, and pwa-install.js", () => {
+test("all 6 HTML entry pages wire relative ./ manifest, early beforeinstallprompt capture, relative icons, theme-color, and pwa-install.js", () => {
   const pages = ["index.html", "home.html", "flat.html", "alerts.html", "land.html", "profile.html"];
   for (const page of pages) {
     const html = fs.readFileSync(path.join(ROOT, page), "utf8");
-    assert.match(html, /<link rel="manifest" href="\/manifest\.json" crossorigin="use-credentials" \/>/, `${page} missing credentialed manifest link`);
+    assert.match(html, /<link rel="manifest" href="\.\/manifest\.json" crossorigin="use-credentials" \/>/, `${page} missing relative manifest link`);
     assert.match(html, /window\.__khDeferredInstallPrompt\s*=\s*null;/, `${page} missing early head beforeinstallprompt capture`);
     assert.match(html, /addEventListener\("beforeinstallprompt"/, `${page} missing early beforeinstallprompt listener`);
-    assert.match(html, /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png" \/>/, `${page} missing PNG apple-touch-icon`);
+    assert.match(html, /<link rel="apple-touch-icon" href="\.\/apple-touch-icon\.png" \/>/, `${page} missing relative apple-touch-icon`);
+    assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/icon\.svg" \/>/, `${page} missing relative icon`);
     assert.match(html, /<meta name="theme-color" content="#007BFF" \/>/, `${page} missing theme-color`);
     assert.match(html, /<script src="\.\/js\/pwa-install\.js"><\/script>/, `${page} missing pwa-install.js`);
   }
   cp.execFileSync(process.execPath, ["--check", path.join(ROOT, "service-worker.js")]);
 });
 
-test("PWA install suggestion logic detects platform, standalone mode, auto-hide card rule, dismissal TTL, and guide steps accurately", () => {
+test("dynamic Blob manifest resolves GitHub Pages subpath and Android suppresses 3-step manual instruction popup", () => {
   const ctx = loadPwaHelpers();
 
   assert.equal(ctx.detectPwaPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)"), "ios");
@@ -97,52 +99,73 @@ test("PWA install suggestion logic detects platform, standalone mode, auto-hide 
   assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: false, dismissedUntilMs: 5000, nowMs: 1000 }), false);
   assert.equal(ctx.shouldShowPwaInstallBanner({ isInstalled: false, dismissedUntilMs: 500, nowMs: 1000 }), true);
 
-  // Auto-hide install card when running as installed / standalone app
   assert.equal(ctx.shouldShowPwaInstallCard({ isInstalled: true }), false);
   assert.equal(ctx.shouldShowPwaInstallCard({ isInstalled: false }), true);
 
   assert.equal(ctx.resolvePwaInstallActionMode({ hasDeferredPrompt: true, platform: "android" }), "native-prompt");
   assert.equal(ctx.resolvePwaInstallActionMode({ hasDeferredPrompt: false, platform: "ios" }), "ios-guide");
-  assert.equal(ctx.resolvePwaInstallActionMode({ hasDeferredPrompt: false, platform: "desktop" }), "browser-guide");
+  assert.equal(ctx.resolvePwaInstallActionMode({ hasDeferredPrompt: false, platform: "android" }), "native-wait");
+
+  // Android must NEVER show the manual 3-step instruction modal; iOS shows Share -> Add to Home Screen guide
+  assert.equal(ctx.shouldShowManualGuideModal({ platform: "android", hasDeferredPrompt: false }), false);
+  assert.equal(ctx.shouldShowManualGuideModal({ platform: "android", hasDeferredPrompt: true }), false);
+  assert.equal(ctx.shouldShowManualGuideModal({ platform: "desktop", hasDeferredPrompt: false }), false);
+  assert.equal(ctx.shouldShowManualGuideModal({ platform: "ios", hasDeferredPrompt: false }), true);
+  assert.equal(ctx.shouldShowManualGuideModal({ platform: "ios", hasDeferredPrompt: true }), false);
 
   const iosGuide = ctx.buildPwaInstallGuideSteps("ios");
   assert.match(iosGuide.title, /iPhone \/ iPad/);
   assert.ok(iosGuide.steps.some((s) => s.includes("Share")));
   assert.ok(iosGuide.steps.some((s) => s.includes("Add to Home Screen")));
 
-  const iframeGuide = ctx.buildPwaInstallGuideSteps("android", { isEmbeddedIframe: true });
-  assert.equal(iframeGuide.showCopyLink, true);
-  assert.match(iframeGuide.title, /Open Direct Site to Install App/);
+  // Dynamic Blob manifest resolves GitHub Pages subpath cleanly
+  const ghManifest = ctx.buildDynamicPwaManifestObject("https://voxiodev.github.io/KirayaHub/alerts.html", {
+    icon192: "data:image/png;base64,ICON192",
+    icon512: "data:image/png;base64,ICON512",
+    maskable512: "data:image/png;base64,MASK512",
+  });
+  assert.equal(ghManifest.name, "KirayaHub");
+  assert.equal(ghManifest.short_name, "KirayaHub");
+  assert.equal(ghManifest.start_url, "https://voxiodev.github.io/KirayaHub/");
+  assert.equal(ghManifest.scope, "https://voxiodev.github.io/KirayaHub/");
+  assert.equal(ghManifest.display, "standalone");
+  assert.equal(ghManifest.icons[0].src, "data:image/png;base64,ICON192");
+  assert.equal(ghManifest.icons[1].src, "data:image/png;base64,ICON512");
+  assert.equal(ghManifest.icons[2].src, "data:image/png;base64,MASK512");
 });
 
-test("Install App card lives inside App & Links tab and auto-hides completely in standalone/installed mode", () => {
+test("Install App card uses Canvas PNG icon (no broken root paths) and auto-hides completely in standalone/installed mode", () => {
   const layoutSrc = fs.readFileSync(path.join(ROOT, "js", "layout-shared.js"), "utf8");
   const alertsSrc = fs.readFileSync(path.join(ROOT, "js", "page-alerts.js"), "utf8");
   const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
 
   assert.doesNotMatch(layoutSrc, /data-testid="pwa-header-install-btn"/);
   assert.match(alertsSrc, /data-testid="ap-app-card-pwa"/);
+  assert.match(alertsSrc, /data-kh-pwa-logo="true"/);
+  assert.match(alertsSrc, /getAppIconDataUrl/);
+  assert.doesNotMatch(alertsSrc, /src="\/pwa-192x192\.png"/);
   assert.match(alertsSrc, /data-pwa-action="install"[^>]*data-testid="ap-install-pwa-btn"/);
   assert.match(alertsSrc, /window\.matchMedia\("\(display-mode: standalone\)"\)\.matches/);
   assert.match(alertsSrc, /window\.navigator\?\.standalone === true/);
   assert.match(alertsSrc, /const pwaInstallCardHtml = pwaInstalled\s*\?\s*""/);
+  assert.match(pwaSrc, /generateKirayaHubCanvasIcon/);
+  assert.match(pwaSrc, /ctx\.fillText\("KH"/);
+  assert.match(pwaSrc, /URL\.createObjectURL\(manifestBlob\)/);
   assert.match(pwaSrc, /querySelectorAll\('\[data-testid="ap-app-card-pwa"\]'\)/);
   assert.match(pwaSrc, /card\.style\.display = showInstallCard \? "" : "none"/);
   assert.match(pwaSrc, /addEventListener\("appinstalled"/);
 });
 
-test("service-worker.js uses Network-First with skipWaiting & clients.claim and auto-updates installed apps", () => {
+test("service-worker.js uses relative ./ paths, Network-First with skipWaiting & clients.claim, and auto-updates installed apps", () => {
   const ctx = loadPwaHelpers();
   const swSrc = fs.readFileSync(path.join(ROOT, "service-worker.js"), "utf8");
   const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
 
-  // Pure fingerprint change detector
   assert.equal(ctx.hasWebsiteFingerprintChanged("", "v1"), false);
   assert.equal(ctx.hasWebsiteFingerprintChanged("v1", ""), false);
   assert.equal(ctx.hasWebsiteFingerprintChanged("v1", "v1"), false);
   assert.equal(ctx.hasWebsiteFingerprintChanged("v1", "v2"), true);
 
-  // Safe reload guard protects active form input
   assert.equal(ctx.isSafeToAutoReloadNow(null), true);
   assert.equal(ctx.isSafeToAutoReloadNow({ tagName: "BUTTON" }), true);
   assert.equal(ctx.isSafeToAutoReloadNow({ tagName: "INPUT" }), false);
@@ -150,15 +173,14 @@ test("service-worker.js uses Network-First with skipWaiting & clients.claim and 
   assert.equal(ctx.isSafeToAutoReloadNow({ tagName: "SELECT" }), false);
   assert.equal(ctx.isSafeToAutoReloadNow({ tagName: "DIV", isContentEditable: true }), false);
 
-  // SW controllerchange reload only runs when replacing an existing controller once
   assert.equal(ctx.shouldTriggerSwControllerReload({ hadController: false, alreadyReloaded: false }), false);
   assert.equal(ctx.shouldTriggerSwControllerReload({ hadController: true, alreadyReloaded: false }), true);
   assert.equal(ctx.shouldTriggerSwControllerReload({ hadController: true, alreadyReloaded: true }), false);
 
-  // Deterministic content hash changes whenever source changes
   assert.notEqual(ctx.computeSimpleContentHash("v1-code"), ctx.computeSimpleContentHash("v2-code"));
 
-  // service-worker.js Network-First + skipWaiting + clients.claim + safe navigate fetch
+  // Relative ./ paths in service-worker.js + Network-First + skipWaiting + clients.claim
+  assert.match(swSrc, /"\.\/index\.html"/);
   assert.doesNotMatch(swSrc, /new Request\(req\s*,/);
   assert.match(swSrc, /fetch\(req\.url,\s*\{\s*cache:\s*"no-store",\s*credentials:\s*"same-origin"\s*\}\)/);
   assert.match(swSrc, /self\.skipWaiting\(\)/);
@@ -166,8 +188,8 @@ test("service-worker.js uses Network-First with skipWaiting & clients.claim and 
   assert.match(swSrc, /SKIP_WAITING/);
   assert.match(swSrc, /PURGE_PWA_CACHE/);
 
-  // Client registers /service-worker.js with updateViaCache: "none", early prompt capture, and visibility/online checks
-  assert.match(pwaSrc, /register\("\/service-worker\.js",\s*\{\s*scope:\s*"\/",\s*updateViaCache:\s*"none"\s*\}\)/);
+  // Client registers relative ./service-worker.js with scope ./
+  assert.match(pwaSrc, /register\("\.\/service-worker\.js",\s*\{\s*scope:\s*"\.\/",\s*updateViaCache:\s*"none"\s*\}\)/);
   assert.match(pwaSrc, /window\.__khDeferredInstallPrompt/);
   assert.match(pwaSrc, /setDeferredPrompt/);
   assert.match(pwaSrc, /addEventListener\("controllerchange"/);
