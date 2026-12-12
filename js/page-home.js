@@ -106,7 +106,7 @@ function renderPropertyAndFlatView() {
   return `
     <div class="mx-auto max-w-[1440px] px-4 sm:px-6 pt-1 pb-6 space-y-6">
       <section aria-label="Properties List" class="space-y-3">
-        <div id="kh-property-scroll-bar" data-testid="property-scroll-bar" class="flex items-stretch gap-3.5 overflow-x-auto pb-2 snap-x">
+        <div id="kh-property-scroll-bar" data-testid="property-scroll-bar" class="flex items-stretch gap-3.5 overflow-x-auto overscroll-x-contain pb-2">
           ${
             visibleProperties
               .map((prop) => {
@@ -116,7 +116,7 @@ function renderPropertyAndFlatView() {
                 ).length;
                 const isSelected = activeProp?.id === prop.id;
                 return `
-                  <button type="button" data-select-property="${esc(prop.id)}" data-testid="property-card-${esc(prop.id)}" aria-expanded="${isSelected ? "true" : "false"}" class="snap-start shrink-0 w-[265px] sm:w-[290px] text-left rounded-2xl border p-4 transition duration-200 cursor-pointer ${
+                  <button type="button" data-select-property="${esc(prop.id)}" data-testid="property-card-${esc(prop.id)}" aria-expanded="${isSelected ? "true" : "false"}" class="shrink-0 w-[265px] sm:w-[290px] text-left rounded-2xl border p-4 transition duration-200 cursor-pointer ${
                     isSelected
                       ? "border-[#007BFF] bg-slate-950/80 shadow-[0_12px_32px_rgba(0,123,255,0.35)] ring-1 ring-[#007BFF]/60"
                       : "border-white/25 bg-slate-950/65 hover:bg-slate-950/75 hover:border-white/40"
@@ -234,21 +234,115 @@ function renderPropertyAndFlatView() {
 
 window.renderPageMainContent = renderPropertyAndFlatView;
 
+function computePropertyBarWheelTarget({
+  currentTarget = 0,
+  maxScroll = 0,
+  deltaX = 0,
+  deltaY = 0,
+  deltaMode = 0,
+  clientWidth = 300,
+  speedFactor = 1.15,
+}) {
+  if (!(maxScroll > 0)) {
+    return { shouldHandle: false, nextTarget: 0 };
+  }
+  const absY = Math.abs(deltaY);
+  const absX = Math.abs(deltaX);
+  if (!(absY >= absX && deltaY !== 0)) {
+    return { shouldHandle: false, nextTarget: Math.max(0, Math.min(maxScroll, currentTarget)) };
+  }
+  const modeMultiplier = deltaMode === 1 ? 32 : deltaMode === 2 ? Math.max(120, clientWidth || 300) : 1;
+  const deltaPx = deltaY * modeMultiplier * speedFactor;
+  const nextTarget = Math.round(Math.max(0, Math.min(maxScroll, currentTarget + deltaPx)) * 100) / 100;
+  return { shouldHandle: true, nextTarget };
+}
+
 window.afterPageRender = function afterHomePageRender() {
   const propBar = document.getElementById("kh-property-scroll-bar");
-  if (propBar) {
-    propBar.addEventListener(
-      "wheel",
-      (ev) => {
-        if (propBar.scrollWidth <= propBar.clientWidth) return;
-        if (Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) && ev.deltaY !== 0) {
-          ev.preventDefault();
-          propBar.scrollLeft += ev.deltaY;
-        }
-      },
-      { passive: false }
-    );
-  }
+  if (!propBar || propBar.dataset?.khSmoothWheelBound === "1") return;
+  if (propBar.dataset) propBar.dataset.khSmoothWheelBound = "1";
+
+  let currentLeft = propBar.scrollLeft || 0;
+  let targetLeft = currentLeft;
+  let rafId = null;
+  let lastTs = 0;
+
+  const stopAnimation = () => {
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    lastTs = 0;
+  };
+
+  const step = (ts) => {
+    if (!propBar.isConnected) {
+      stopAnimation();
+      return;
+    }
+    const now = typeof ts === "number" ? ts : 0;
+    const dt = lastTs && now > lastTs ? Math.min(50, Math.max(4, now - lastTs)) : 16.667;
+    lastTs = now;
+    const diff = targetLeft - currentLeft;
+    if (Math.abs(diff) < 0.5) {
+      currentLeft = targetLeft;
+      propBar.scrollLeft = currentLeft;
+      stopAnimation();
+      return;
+    }
+    const alpha = 1 - Math.pow(1 - 0.18, dt / 16.667);
+    currentLeft += diff * alpha;
+    propBar.scrollLeft = currentLeft;
+    rafId = window.requestAnimationFrame(step);
+  };
+
+  propBar.addEventListener(
+    "wheel",
+    (ev) => {
+      const maxScroll = propBar.scrollWidth - propBar.clientWidth;
+      if (maxScroll <= 0) return;
+      const baseTarget = rafId !== null ? targetLeft : propBar.scrollLeft;
+      const calc = computePropertyBarWheelTarget({
+        currentTarget: baseTarget,
+        maxScroll,
+        deltaX: ev.deltaX,
+        deltaY: ev.deltaY,
+        deltaMode: ev.deltaMode,
+        clientWidth: propBar.clientWidth,
+      });
+      if (!calc.shouldHandle) {
+        stopAnimation();
+        currentLeft = propBar.scrollLeft;
+        targetLeft = currentLeft;
+        return;
+      }
+      ev.preventDefault();
+      if (rafId === null) {
+        currentLeft = propBar.scrollLeft;
+      }
+      targetLeft = calc.nextTarget;
+      if (Math.abs(targetLeft - currentLeft) >= 0.5 && rafId === null) {
+        lastTs = 0;
+        rafId = window.requestAnimationFrame(step);
+      }
+    },
+    { passive: false }
+  );
+
+  propBar.addEventListener("scroll", () => {
+    if (rafId === null) {
+      currentLeft = propBar.scrollLeft;
+      targetLeft = currentLeft;
+    }
+  });
+
+  const onManualInteract = () => {
+    stopAnimation();
+    currentLeft = propBar.scrollLeft;
+    targetLeft = currentLeft;
+  };
+  propBar.addEventListener("pointerdown", onManualInteract, { passive: true });
+  propBar.addEventListener("touchstart", onManualInteract, { passive: true });
 };
 
 document.addEventListener("click", (e) => {

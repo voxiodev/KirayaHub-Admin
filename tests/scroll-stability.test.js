@@ -185,3 +185,118 @@ test("styles.css and layout-shared.js enforce instant scroll-lock without scroll
   assert.match(layoutJs, /behavior:\s*"instant"/);
   assert.match(layoutJs, /addEventListener\("wheel",\s*onUserScrollIntent/);
 });
+
+test("kh-property-scroll-bar smoothly maps vertical mouse wheel up/down to horizontal left/right scrolling without scroll-snap interference", () => {
+  const pageHomeSrc = fs.readFileSync(path.join(__dirname, "..", "js", "page-home.js"), "utf8");
+  const listeners = new Map();
+  let rafQueue = [];
+  let nextRafId = 1;
+  const propBar = {
+    id: "kh-property-scroll-bar",
+    isConnected: true,
+    dataset: {},
+    scrollLeft: 0,
+    scrollWidth: 1400,
+    clientWidth: 600,
+    addEventListener(type, fn) {
+      listeners.set(type, fn);
+    },
+  };
+  const win = {
+    requestAnimationFrame(fn) {
+      const id = nextRafId++;
+      rafQueue.push({ id, fn });
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      rafQueue = rafQueue.filter((item) => item.id !== id);
+    },
+  };
+  const ctx = vm.createContext({
+    console,
+    Math,
+    window: win,
+    document: {
+      addEventListener: () => {},
+      getElementById: (id) => (id === "kh-property-scroll-bar" ? propBar : null),
+    },
+    sortPropertiesByName: (arr) => arr,
+    getFlatStatusSummary: () => ({ isDue: false, visualStatus: "vacant", isOccupied: false, latestReceiptMonth: "-" }),
+    esc: (v) => String(v ?? ""),
+    iconHtml: () => "",
+    state: {
+      searchQuery: "",
+      selectedPropertyId: null,
+      workspace: {
+        properties: [
+          { id: "p1", name: "A", address: "Addr 1", upiId: "a@upi" },
+          { id: "p2", name: "B", address: "Addr 2", upiId: "b@upi" },
+        ],
+        flats: [],
+        bills: [],
+        renterHistory: [],
+      },
+    },
+  });
+  vm.runInContext(pageHomeSrc, ctx);
+
+  // Markup must omit snap-x / snap-start so smooth wheel glide is never jerked by scroll snapping
+  const html = ctx.renderPropertyAndFlatView();
+  assert.match(html, /id="kh-property-scroll-bar"[^>]*overflow-x-auto/);
+  assert.doesNotMatch(html, /id="kh-property-scroll-bar"[^>]*snap-x/);
+
+  // Pure target helper tests (pixel mode, line mode, clamping, horizontal pass-through)
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(ctx.computePropertyBarWheelTarget({ currentTarget: 0, maxScroll: 800, deltaY: 100, deltaX: 0, deltaMode: 0 }))),
+    { shouldHandle: true, nextTarget: 115 }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(ctx.computePropertyBarWheelTarget({ currentTarget: 200, maxScroll: 800, deltaY: -3, deltaX: 0, deltaMode: 1 }))),
+    { shouldHandle: true, nextTarget: 89.6 }
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(ctx.computePropertyBarWheelTarget({ currentTarget: 50, maxScroll: 800, deltaY: 0, deltaX: 80, deltaMode: 0 }))),
+    { shouldHandle: false, nextTarget: 50 }
+  );
+
+  // Attach smooth wheel handler and verify wheel down moves right smoothly across frames, wheel up moves left smoothly
+  win.afterPageRender();
+  const onWheel = listeners.get("wheel");
+  assert.equal(typeof onWheel, "function");
+
+  let prevented = false;
+  onWheel({ deltaY: 200, deltaX: 0, deltaMode: 0, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(propBar.scrollLeft, 0, "Should ease smoothly across animation frames instead of jumping immediately");
+
+  // Step 1 frame (16.67ms): moves partially toward target (230)
+  const firstFrame = rafQueue.shift();
+  assert.ok(firstFrame);
+  firstFrame.fn(16.667);
+  assert.ok(propBar.scrollLeft > 0 && propBar.scrollLeft < 230, `Expected intermediate smooth position, got ${propBar.scrollLeft}`);
+
+  // Run remaining animation frames to settle at 230
+  let ts = 33.334;
+  for (let i = 0; i < 80 && rafQueue.length > 0; i += 1) {
+    const job = rafQueue.shift();
+    job.fn(ts);
+    ts += 16.667;
+  }
+  assert.equal(Math.round(propBar.scrollLeft), 230);
+
+  // Scroll wheel UP (negative deltaY) -> glides smoothly LEFT back toward 0
+  let preventedUp = false;
+  onWheel({ deltaY: -200, deltaX: 0, deltaMode: 0, preventDefault() { preventedUp = true; } });
+  assert.equal(preventedUp, true);
+  const upFrame1 = rafQueue.shift();
+  assert.ok(upFrame1);
+  upFrame1.fn(ts);
+  assert.ok(propBar.scrollLeft < 230 && propBar.scrollLeft > 0, `Expected smooth leftward step, got ${propBar.scrollLeft}`);
+  for (let i = 0; i < 80 && rafQueue.length > 0; i += 1) {
+    ts += 16.667;
+    const job = rafQueue.shift();
+    job.fn(ts);
+  }
+  assert.equal(Math.round(propBar.scrollLeft), 0);
+});
+
