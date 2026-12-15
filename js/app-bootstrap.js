@@ -2798,12 +2798,23 @@ document.addEventListener("submit", async (e) => {
       return;
     }
     if (form.id === "kh-ap-contact-form") {
-      const scopeKey = String(document.getElementById("kh-ap-contact-scope")?.value || "all").trim() || "all", name = String(document.getElementById("kh-ap-contact-name")?.value || "").trim(), phoneEl = document.getElementById("kh-ap-contact-phone"), phone2El = document.getElementById("kh-ap-contact-phone2");
-      const primaryPhoneCheck = validateIndianPhone(phoneEl?.value || "", { required: true, label: "Primary Phone" }), secondaryPhoneCheck = validateIndianPhone(phone2El?.value || "", { required: false, label: "Secondary / Emergency Phone" });
-      const email = String(document.getElementById("kh-ap-contact-email")?.value || "").trim(), address = String(document.getElementById("kh-ap-contact-address")?.value || "").trim();
-      if (!name) { showToast("Please enter a contact name."); return; }
+      const scopeKey = String(document.getElementById("kh-ap-contact-scope")?.value || "all").trim() || "all";
+      const nameEl = document.getElementById("kh-ap-contact-name");
+      const phoneEl = document.getElementById("kh-ap-contact-phone");
+      const emailEl = document.getElementById("kh-ap-contact-email");
+      const phone2El = document.getElementById("kh-ap-contact-phone2");
+      const addressEl = document.getElementById("kh-ap-contact-address");
+      const name = String(nameEl?.value || "").trim();
+      const primaryPhoneCheck = validateIndianPhone(phoneEl?.value || "", { required: true, label: "Primary Phone" });
+      const secondaryPhoneCheck = validateIndianPhone(phone2El?.value || "", { required: true, label: "Secondary / Emergency Phone" });
+      const email = String(emailEl?.value || "").trim();
+      const address = String(addressEl?.value || "").trim();
+      if (!name) { nameEl?.focus(); showToast("Please enter a contact / office name."); return; }
       if (!primaryPhoneCheck.valid) { phoneEl?.focus(); showToast(primaryPhoneCheck.error); return; }
+      if (!email) { emailEl?.focus(); showToast("Please enter a Support Email."); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { emailEl?.focus(); showToast("Please enter a valid Support Email address."); return; }
       if (!secondaryPhoneCheck.valid) { phone2El?.focus(); showToast(secondaryPhoneCheck.error); return; }
+      if (!address) { addressEl?.focus(); showToast("Please enter an Office / Property Address."); return; }
       const propMatch = scopeKey.startsWith("prop:") ? state.workspace.properties.find((p) => p.id === scopeKey.slice(5)) : null;
       const rowPayload = buildSheetRowPayloadNoJson({ scopeKey, scopeLabel: propMatch ? propMatch.name : "All Properties", name, phone: primaryPhoneCheck.formattedStorage, email, secondaryPhone: secondaryPhoneCheck.formattedStorage, address, updatedBy: state.session?.name || "Admin" });
       state.adminPanel.contactSaving = true; renderApp();

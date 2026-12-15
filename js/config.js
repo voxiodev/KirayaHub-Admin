@@ -16,6 +16,13 @@ const firebaseConfig = {
 const GOOGLE_APPS_SCRIPT_URL =
   "https://script.google.com/macros/s/AKfycbxdP-IGfc06RaGbc42RFCAOmjqk2jp35woL_wR50ij5EPBdMNnOI_q7Rw2zMrNBJYZw1A/exec";
 
+// Google Apps Script Web App URL for Forgot Password OTP & Reset Link emails
+const FORGOT_PASSWORD_APPS_SCRIPT_URL = GOOGLE_APPS_SCRIPT_URL;
+const FORGOT_PASSWORD_RESET_BASE_URL = "https://voxiodev.github.io/KirayaHub-Forget-Password/";
+const FORGOT_PASSWORD_MAX_DAILY_OTPS = 5;
+const FORGOT_PASSWORD_OTP_TTL_MS = 5 * 60 * 1000;
+const FORGOT_PASSWORD_TOKEN_TTL_MS = 15 * 60 * 1000;
+
 const GOOGLE_DRIVE_FOLDER_ID = "17gWKZoBMIt4EeHqzjOLJHpRAoRLqlBWF";
 const GOOGLE_DRIVE_FOLDER_URL =
   "https://drive.google.com/drive/folders/17gWKZoBMIt4EeHqzjOLJHpRAoRLqlBWF?usp=drive_link";
@@ -45,6 +52,9 @@ const FIREBASE_COLLECTIONS = {
   MAINTENANCE_TICKETS: "maintenanceTickets",
   MAINTENANCE_EXPENSES: "maintenanceExpenses",
   CHAT_ROOMS: "private_chat_rooms",
+  OTP_LIMITS: "otp_limits",
+  PASSWORD_OTPS: "password_otps",
+  RESET_TOKENS: "reset_tokens",
 };
 
 const STORAGE_KEYS = {
@@ -656,6 +666,15 @@ const state = {
   loginShowPassword: false,
   loginRememberSession: false,
   loginForgotOpen: false,
+  loginForgotStep: "email",
+  loginForgotEmail: "",
+  loginForgotOtp: "",
+  loginForgotBusy: false,
+  loginForgotError: null,
+  loginForgotInfo: null,
+  loginForgotSuccessMessage: null,
+  loginForgotMatch: null,
+  loginForgotReqSeq: 0,
   loginVerifying: Boolean(initialPersistedSession),
   loginError: null,
   toast: null,

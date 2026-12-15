@@ -143,12 +143,265 @@ function renderArchitecturalBlueprintSvg() {
     </svg>`;
 }
 
+function resetForgotPasswordState(prefillEmail = "") {
+  state.loginForgotStep = "email";
+  state.loginForgotEmail = String(prefillEmail || "");
+  state.loginForgotOtp = "";
+  state.loginForgotBusy = false;
+  state.loginForgotError = null;
+  state.loginForgotInfo = null;
+  state.loginForgotSuccessMessage = null;
+  state.loginForgotMatch = null;
+  state.loginForgotReqSeq = (Number(state.loginForgotReqSeq) || 0) + 1;
+}
+
+function openForgotPasswordModal() {
+  const prefill =
+    typeof isValidRecoveryEmail === "function" && isValidRecoveryEmail(state.loginUsername)
+      ? normalizeRecoveryEmail(state.loginUsername)
+      : "";
+  resetForgotPasswordState(prefill);
+  state.loginForgotOpen = true;
+  renderApp();
+  document.getElementById("kh-forgot-email-input")?.focus();
+}
+
+function closeForgotPasswordModal() {
+  state.loginForgotOpen = false;
+  resetForgotPasswordState("");
+  renderApp();
+  document.getElementById("kh-forgot-password-btn")?.focus();
+}
+
+async function handleForgotPasswordSendOtp({ isResend = false } = {}) {
+  if (state.loginForgotBusy) return;
+  const emailInput = document.getElementById("kh-forgot-email-input");
+  const rawEmail = emailInput instanceof HTMLInputElement ? emailInput.value : state.loginForgotEmail;
+  state.loginForgotEmail = String(rawEmail || "").trim();
+  state.loginForgotError = null;
+  state.loginForgotBusy = true;
+  const reqSeq = (Number(state.loginForgotReqSeq) || 0) + 1;
+  state.loginForgotReqSeq = reqSeq;
+  renderApp();
+
+  const res = await requestPasswordRecoveryOtp(state.loginForgotEmail);
+  if (reqSeq !== state.loginForgotReqSeq || !state.loginForgotOpen) return;
+
+  state.loginForgotBusy = false;
+  if (!res || !res.ok) {
+    state.loginForgotError = (res && res.error) || "Unable to send OTP right now.";
+    renderApp();
+    if (state.loginForgotStep === "otp") {
+      document.getElementById("kh-forgot-otp-input")?.focus();
+    } else {
+      document.getElementById("kh-forgot-email-input")?.focus();
+    }
+    return;
+  }
+
+  state.loginForgotEmail = res.email;
+  state.loginForgotMatch = {
+    collectionName: res.collectionName,
+    docId: res.docId,
+  };
+  state.loginForgotStep = "otp";
+  state.loginForgotOtp = "";
+  state.loginForgotError = null;
+  state.loginForgotInfo = isResend
+    ? `A new 6-digit OTP has been sent to ${res.email}. It is valid for 5 minutes.`
+    : res.message || `A 6-digit OTP has been sent to ${res.email}. It is valid for 5 minutes.`;
+  renderApp();
+  document.getElementById("kh-forgot-otp-input")?.focus();
+}
+
+async function handleForgotPasswordVerifyOtp() {
+  if (state.loginForgotBusy) return;
+  const otpInput = document.getElementById("kh-forgot-otp-input");
+  const rawOtp = otpInput instanceof HTMLInputElement ? otpInput.value : state.loginForgotOtp;
+  const cleanedOtp = String(rawOtp || "").replace(/\D/g, "").slice(0, 6);
+  state.loginForgotOtp = cleanedOtp;
+  state.loginForgotError = null;
+  state.loginForgotBusy = true;
+  const reqSeq = (Number(state.loginForgotReqSeq) || 0) + 1;
+  state.loginForgotReqSeq = reqSeq;
+  renderApp();
+
+  const res = await verifyPasswordRecoveryOtpAndSendLink(state.loginForgotEmail, cleanedOtp);
+  if (reqSeq !== state.loginForgotReqSeq || !state.loginForgotOpen) return;
+
+  state.loginForgotBusy = false;
+  if (!res || !res.ok) {
+    state.loginForgotError = (res && res.error) || "Invalid or expired OTP.";
+    renderApp();
+    document.getElementById("kh-forgot-otp-input")?.focus();
+    return;
+  }
+
+  state.loginForgotStep = "success";
+  state.loginForgotOtp = "";
+  state.loginForgotError = null;
+  state.loginForgotSuccessMessage =
+    res.message || "OTP verified! A password reset link valid for 15 minutes has been sent to your Gmail.";
+  renderApp();
+  document.getElementById("kh-forgot-close-btn")?.focus();
+}
+
 function renderForgotPasswordModal() {
   if (!state.loginForgotOpen) return "";
-  const typedUser = String(state.loginUsername || "").trim();
+  const step = state.loginForgotStep || "email";
+  const busy = Boolean(state.loginForgotBusy);
+  const subtitle =
+    step === "otp"
+      ? "Enter 6-digit OTP (valid for 5 min)"
+      : step === "success"
+        ? "Reset link sent to Gmail"
+        : "Verify your registered email";
+
+  const errorBlock = state.loginForgotError
+    ? `<div role="alert" data-testid="forgot-password-error" class="rounded-[10px] border border-[#F5C6CB] bg-[#FEF2F2] px-3.5 py-2.5 text-[13px] font-medium text-[#B42318] flex items-start gap-2.5">
+        <span class="shrink-0 mt-0.5 text-[#D92D20]">${iconHtml("alert-circle", "h-4 w-4")}</span>
+        <span class="leading-snug">${esc(state.loginForgotError)}</span>
+      </div>`
+    : "";
+
+  let bodyHtml = "";
+  if (step === "email") {
+    bodyHtml = `
+      <p class="mt-4 text-[13.5px] leading-relaxed text-[#465350]">
+        Enter your registered email address to receive a 6-digit verification OTP on your Gmail.
+      </p>
+      <form id="kh-forgot-email-form" novalidate class="mt-4 space-y-4">
+        <div id="kh-forgot-error-slot" aria-live="polite">${errorBlock}</div>
+        <div>
+          <label for="kh-forgot-email-input" class="block text-[13px] font-semibold text-[#1E2726] mb-1.5">Email address</label>
+          <input
+            id="kh-forgot-email-input"
+            name="forgotEmail"
+            type="email"
+            autocomplete="email"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+            ${busy ? "disabled" : ""}
+            value="${esc(state.loginForgotEmail)}"
+            placeholder="you@gmail.com"
+            class="kh-login-input w-full h-11 rounded-[10px] px-3.5 text-[14px] text-[#1A2221] placeholder:text-[#96A29F] outline-none disabled:opacity-65"
+          />
+        </div>
+        <div class="pt-1 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+          <button
+            type="button"
+            id="kh-forgot-close-btn"
+            class="h-10 px-4 rounded-[10px] border border-[#D7DDDB] bg-white hover:bg-[#F5F7F6] text-[13px] font-semibold text-[#1A2221] flex items-center justify-center transition cursor-pointer whitespace-nowrap"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            id="kh-forgot-send-otp-btn"
+            ${busy ? "disabled" : ""}
+            class="h-10 px-4 rounded-[10px] kh-login-primary-btn text-[13px] font-semibold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap disabled:opacity-70"
+          >
+            ${
+              busy
+                ? `${iconHtml("loader-2", "h-4 w-4 animate-spin")}<span>Sending OTP...</span>`
+                : `<span>Send 6-Digit OTP</span>`
+            }
+          </button>
+        </div>
+      </form>`;
+  } else if (step === "otp") {
+    const infoText =
+      state.loginForgotInfo ||
+      `A 6-digit OTP has been sent to ${state.loginForgotEmail}. It is valid for 5 minutes.`;
+    bodyHtml = `
+      <div id="kh-forgot-info-slot" role="status" data-testid="forgot-password-otp-info" class="mt-4 rounded-[10px] border border-[#BCE3D8] bg-[#EFFAF6] px-3.5 py-2.5 text-[13px] text-[#14584C] flex items-start gap-2.5">
+        <span class="shrink-0 mt-0.5 text-[#1F7A6D]">${iconHtml("mail-check", "h-4 w-4")}</span>
+        <span class="leading-snug">${esc(infoText)}</span>
+      </div>
+      <form id="kh-forgot-otp-form" novalidate class="mt-4 space-y-4">
+        <div id="kh-forgot-error-slot" aria-live="polite">${errorBlock}</div>
+        <div>
+          <label for="kh-forgot-otp-input" class="block text-[13px] font-semibold text-[#1E2726] mb-1.5">6-Digit OTP</label>
+          <input
+            id="kh-forgot-otp-input"
+            name="forgotOtp"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            autocomplete="one-time-code"
+            required
+            ${busy ? "disabled" : ""}
+            value="${esc(state.loginForgotOtp)}"
+            placeholder="000000"
+            class="kh-login-input w-full h-12 rounded-[10px] px-3.5 font-mono text-[20px] font-semibold tracking-[0.35em] text-center text-[#1A2221] placeholder:text-[#B4BEBB] placeholder:tracking-[0.35em] outline-none disabled:opacity-65"
+          />
+        </div>
+        <div class="pt-1 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+          <button
+            type="button"
+            id="kh-forgot-back-email-btn"
+            ${busy ? "disabled" : ""}
+            class="h-10 px-4 rounded-[10px] border border-[#D7DDDB] bg-white hover:bg-[#F5F7F6] text-[13px] font-semibold text-[#1A2221] flex items-center justify-center transition cursor-pointer whitespace-nowrap disabled:opacity-60"
+          >
+            Change Email
+          </button>
+          <button
+            type="submit"
+            id="kh-forgot-verify-otp-btn"
+            ${busy ? "disabled" : ""}
+            class="h-10 px-4 rounded-[10px] kh-login-primary-btn text-[13px] font-semibold flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap disabled:opacity-70"
+          >
+            ${
+              busy
+                ? `${iconHtml("loader-2", "h-4 w-4 animate-spin")}<span>Verifying...</span>`
+                : `<span>Verify OTP</span>`
+            }
+          </button>
+        </div>
+      </form>
+      <div class="mt-4 pt-3.5 border-t border-[#E9ECEB] flex items-center justify-between gap-3 text-[12.5px] text-[#5D6B68]">
+        <span>Didn&apos;t get the code?</span>
+        <button
+          type="button"
+          id="kh-forgot-resend-btn"
+          ${busy ? "disabled" : ""}
+          class="font-semibold text-[#C44B16] hover:text-[#A83E10] transition cursor-pointer disabled:opacity-50"
+        >
+          Resend OTP
+        </button>
+      </div>`;
+  } else {
+    const successText =
+      state.loginForgotSuccessMessage ||
+      "OTP verified! A password reset link valid for 15 minutes has been sent to your Gmail.";
+    bodyHtml = `
+      <div role="status" data-testid="forgot-password-success" class="mt-4 rounded-xl border border-[#BCE3D8] bg-[#EFFAF6] px-4 py-3.5 text-[13.5px] text-[#14584C] flex items-start gap-3">
+        <span class="shrink-0 mt-0.5 text-[#1F7A6D]">${iconHtml("check-circle-2", "h-5 w-5")}</span>
+        <div class="space-y-1">
+          <p class="font-semibold leading-snug text-[#10473D]">${esc(successText)}</p>
+          ${
+            state.loginForgotEmail
+              ? `<p class="text-[12.5px] text-[#2F685D]">Sent to <span class="font-semibold">${esc(state.loginForgotEmail)}</span></p>`
+              : ""
+          }
+        </div>
+      </div>
+      <div class="mt-5 flex justify-end">
+        <button
+          type="button"
+          id="kh-forgot-close-btn"
+          class="h-10 px-5 rounded-[10px] kh-login-primary-btn text-[13px] font-semibold flex items-center justify-center transition cursor-pointer whitespace-nowrap"
+        >
+          Back to Sign in
+        </button>
+      </div>`;
+  }
+
   return `
     <div id="kh-forgot-backdrop" role="dialog" aria-modal="true" aria-labelledby="kh-forgot-title" class="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1716]/55 backdrop-blur-xs px-4 py-6">
-      <div class="w-full max-w-[410px] rounded-2xl bg-white border border-[#E4E8E6] shadow-[0_24px_60px_-14px_rgba(15,23,42,0.28)] p-6 sm:p-7 text-[#1A2221]">
+      <div class="w-full max-w-[420px] rounded-2xl bg-white border border-[#E4E8E6] shadow-[0_24px_60px_-14px_rgba(15,23,42,0.28)] p-6 sm:p-7 text-[#1A2221]">
         <div class="flex items-start justify-between gap-3">
           <div class="flex items-center gap-2.5">
             <span class="h-9 w-9 rounded-xl bg-[#FDF2EC] border border-[#F6D5C4] text-[#C44B16] flex items-center justify-center shrink-0">
@@ -156,35 +409,14 @@ function renderForgotPasswordModal() {
             </span>
             <div>
               <h2 id="kh-forgot-title" class="text-[16px] font-bold text-[#1A2221] leading-snug">Password Recovery</h2>
-              <p class="text-[12px] text-[#667370]">KirayaHub Admin Access</p>
+              <p class="text-[12px] text-[#667370]">${esc(subtitle)}</p>
             </div>
           </div>
           <button type="button" id="kh-forgot-close-x" aria-label="Close password recovery dialog" class="h-9 w-9 rounded-lg text-[#667370] hover:text-[#1A2221] hover:bg-[#F2F4F3] flex items-center justify-center transition cursor-pointer">
             ${iconHtml("x", "h-4.5 w-4.5")}
           </button>
         </div>
-
-        <p class="mt-4 text-[13.5px] leading-relaxed text-[#465350]">
-          Admin passwords are managed centrally for security. Please contact your Primary Administrator to reset your password in <span class="font-semibold text-[#1A2221]">Profile &rarr; Manage Users</span>.
-        </p>
-
-        ${
-          typedUser
-            ? `<div class="mt-3.5 rounded-xl bg-[#F6F8F7] border border-[#E3E8E6] px-3.5 py-2.5 text-[12.5px] text-[#465350]">
-                Account username: <span class="font-semibold text-[#1A2221]">${esc(typedUser)}</span>
-              </div>`
-            : ""
-        }
-
-        <div class="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-          <button type="button" id="kh-forgot-copy-btn" class="h-10 px-4 rounded-[10px] border border-[#D7DDDB] bg-white hover:bg-[#F5F7F6] text-[13px] font-semibold text-[#1A2221] flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap">
-            ${iconHtml("copy", "h-3.5 w-3.5 text-[#5D6B68]")}
-            <span>Copy Reset Request</span>
-          </button>
-          <button type="button" id="kh-forgot-close-btn" class="h-10 px-4 rounded-[10px] kh-login-primary-btn text-[13px] font-semibold flex items-center justify-center transition cursor-pointer whitespace-nowrap">
-            Back to Sign in
-          </button>
-        </div>
+        ${bodyHtml}
       </div>
     </div>`;
 }
@@ -474,40 +706,35 @@ document.addEventListener("click", async (e) => {
   }
 
   if (target.closest("#kh-forgot-password-btn")) {
-    state.loginForgotOpen = true;
-    renderApp();
-    document.getElementById("kh-forgot-close-btn")?.focus();
+    openForgotPasswordModal();
     return;
   }
 
   if (target.closest("#kh-forgot-close-x") || target.closest("#kh-forgot-close-btn") || target.id === "kh-forgot-backdrop") {
-    state.loginForgotOpen = false;
-    renderApp();
-    document.getElementById("kh-forgot-password-btn")?.focus();
+    closeForgotPasswordModal();
     return;
   }
 
-  if (target.closest("#kh-forgot-copy-btn")) {
-    const uname = String(state.loginUsername || "").trim() || "(not entered)";
-    const text = `KirayaHub Admin Password Reset Request\nUsername: ${uname}\nRequested at: ${new Date().toLocaleString("en-IN")}`;
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        await navigator.clipboard.writeText(text);
-        showLoginToast("Password reset request copied.");
-      } else {
-        showLoginToast("Contact your Primary Admin to reset your password.");
-      }
-    } catch {
-      showLoginToast("Contact your Primary Admin to reset your password.");
-    }
+  if (target.closest("#kh-forgot-back-email-btn")) {
+    if (state.loginForgotBusy) return;
+    state.loginForgotStep = "email";
+    state.loginForgotOtp = "";
+    state.loginForgotError = null;
+    state.loginForgotInfo = null;
+    renderApp();
+    document.getElementById("kh-forgot-email-input")?.focus();
+    return;
+  }
+
+  if (target.closest("#kh-forgot-resend-btn")) {
+    await handleForgotPasswordSendOtp({ isResend: true });
+    return;
   }
 });
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && state.loginForgotOpen) {
-    state.loginForgotOpen = false;
-    renderApp();
-    document.getElementById("kh-forgot-password-btn")?.focus();
+    closeForgotPasswordModal();
   }
 });
 
@@ -527,12 +754,42 @@ document.addEventListener("input", (e) => {
     state.loginError = null;
     const errSlot = document.getElementById("kh-login-error-slot");
     if (errSlot) errSlot.innerHTML = "";
+    return;
+  }
+  if (el.id === "kh-forgot-email-input") {
+    state.loginForgotEmail = el.value;
+    state.loginForgotError = null;
+    const errSlot = document.getElementById("kh-forgot-error-slot");
+    if (errSlot) errSlot.innerHTML = "";
+    return;
+  }
+  if (el.id === "kh-forgot-otp-input") {
+    const digitsOnly = el.value.replace(/\D/g, "").slice(0, 6);
+    if (el.value !== digitsOnly) el.value = digitsOnly;
+    state.loginForgotOtp = digitsOnly;
+    state.loginForgotError = null;
+    const errSlot = document.getElementById("kh-forgot-error-slot");
+    if (errSlot) errSlot.innerHTML = "";
   }
 });
 
 document.addEventListener("submit", async (e) => {
   const form = e.target;
-  if (!(form instanceof HTMLFormElement) || form.id !== "kh-login-form") return;
+  if (!(form instanceof HTMLFormElement)) return;
+
+  if (form.id === "kh-forgot-email-form") {
+    e.preventDefault();
+    await handleForgotPasswordSendOtp({ isResend: false });
+    return;
+  }
+
+  if (form.id === "kh-forgot-otp-form") {
+    e.preventDefault();
+    await handleForgotPasswordVerifyOtp();
+    return;
+  }
+
+  if (form.id !== "kh-login-form") return;
   e.preventDefault();
   if (state.loginVerifying) return;
   const domUser = document.getElementById("kh-username")?.value;

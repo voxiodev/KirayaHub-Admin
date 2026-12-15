@@ -788,6 +788,13 @@ function doPost(e) {
     // 2. Keep read/utility actions (get_workspace, check_unique_id, delete_*, etc.) working
     var raw = e && e.postData && e.postData.contents ? e.postData.contents : "{}";
     var body = JSON.parse(raw);
+
+    // 2a. Forgot Password OTP & Reset Link email delivery (KirayaHub Login Recovery)
+    var recoveryMailType = String(body.type || "").trim().toLowerCase();
+    if (recoveryMailType === "otp" || recoveryMailType === "link") {
+      return jsonOut(handlePasswordRecoveryEmail_(body));
+    }
+
     var action = String(body.action || "");
 
     if (action === "get_workspace") {
@@ -6174,3 +6181,82 @@ function jsonOut(obj) {
     ContentService.MimeType.JSON
   );
 }
+
+function escapeHtmlForEmail_(val) {
+  return String(val == null ? "" : val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function handlePasswordRecoveryEmail_(body) {
+  var type = String((body && body.type) || "").trim().toLowerCase();
+  var email = String((body && body.email) || "").trim().toLowerCase();
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return { ok: false, error: "Invalid recipient email address." };
+  }
+
+  if (type === "otp") {
+    var otp = String((body && body.otp) || "").trim();
+    if (!/^\d{6}$/.test(otp)) {
+      return { ok: false, error: "Invalid 6-digit OTP." };
+    }
+    var safeOtp = escapeHtmlForEmail_(otp);
+    MailApp.sendEmail({
+      to: email,
+      name: "KirayaHub",
+      subject: "KirayaHub Password Reset OTP: " + otp,
+      body:
+        "Hello,\n\nYour KirayaHub password reset OTP is: " +
+        otp +
+        "\n\nThis OTP is valid for 5 minutes. If you did not request a password reset, please ignore this email.\n\n— KirayaHub",
+      htmlBody:
+        '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e4e8e6;border-radius:12px;color:#1a2221;">' +
+        '<h2 style="margin:0 0 8px;color:#c44b16;">KirayaHub Password Recovery</h2>' +
+        '<p style="margin:0 0 16px;font-size:14px;color:#465350;">Use the 6-digit verification code below to continue resetting your password:</p>' +
+        '<div style="font-size:28px;font-weight:700;letter-spacing:8px;text-align:center;padding:16px;background:#f7f8f6;border:1px solid #e4e8e6;border-radius:10px;color:#1a2221;">' +
+        safeOtp +
+        "</div>" +
+        '<p style="margin:16px 0 0;font-size:13px;color:#5d6b68;">This OTP is valid for <strong>5 minutes</strong>. If you did not request this, you can safely ignore this email.</p>' +
+        "</div>",
+    });
+    return { ok: true, type: "otp", email: email };
+  }
+
+  if (type === "link") {
+    var link = String((body && body.link) || "").trim();
+    if (!/^https:\/\/[a-zA-Z0-9._~:/?#[\]@!$&'()*+,;=%-]+$/.test(link)) {
+      return { ok: false, error: "Invalid password reset link." };
+    }
+    var safeLink = escapeHtmlForEmail_(link);
+    MailApp.sendEmail({
+      to: email,
+      name: "KirayaHub",
+      subject: "KirayaHub Password Reset Link (Valid for 15 Minutes)",
+      body:
+        "Hello,\n\nYour OTP has been verified. Use the link below within 15 minutes to set a new password:\n\n" +
+        link +
+        "\n\nIf you did not request this, please ignore this email.\n\n— KirayaHub",
+      htmlBody:
+        '<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e4e8e6;border-radius:12px;color:#1a2221;">' +
+        '<h2 style="margin:0 0 8px;color:#c44b16;">Reset Your KirayaHub Password</h2>' +
+        '<p style="margin:0 0 18px;font-size:14px;color:#465350;">Your OTP was verified. Click the button below within <strong>15 minutes</strong> to choose a new password:</p>' +
+        '<p style="margin:0 0 18px;text-align:center;">' +
+        '<a href="' +
+        safeLink +
+        '" style="display:inline-block;padding:12px 24px;background:#c44b16;color:#ffffff;text-decoration:none;font-weight:600;border-radius:10px;font-size:14px;">Reset Password</a>' +
+        "</p>" +
+        '<p style="margin:0;font-size:12px;color:#5d6b68;word-break:break-all;">Or copy and open this link:<br/>' +
+        safeLink +
+        "</p>" +
+        "</div>",
+    });
+    return { ok: true, type: "link", email: email };
+  }
+
+  return { ok: false, error: "Unsupported recovery email type." };
+}
+

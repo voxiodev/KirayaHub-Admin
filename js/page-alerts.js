@@ -1042,24 +1042,24 @@ function renderAdminControlOverlayPanel(properties, flats) {
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label for="kh-ap-contact-name" class="block text-xs font-bold text-slate-700 mb-1.5">Contact / Office Name *</label>
-            <input id="kh-ap-contact-name" type="text" required value="${esc(cd.name)}" placeholder="e.g. KirayaHub Management Desk" data-testid="ap-contact-name" class="w-full h-11 rounded-xl px-3.5 text-sm outline-none focus:ring-2 focus:ring-blue-900/30" />
+            <label for="kh-ap-contact-name" class="kh-contact-important-label flex items-center justify-between gap-2 text-xs font-bold text-slate-700 mb-1.5"><span>Contact / Office Name <span class="kh-contact-req-star" aria-hidden="true">*</span></span><span class="kh-contact-imp-tag">Important</span></label>
+            <input id="kh-ap-contact-name" type="text" required value="${esc(cd.name)}" placeholder="e.g. KirayaHub Management Desk" data-testid="ap-contact-name" class="kh-contact-important-input w-full h-11 rounded-xl px-3.5 text-sm outline-none focus:ring-2 focus:ring-amber-500/30" />
           </div>
           <div>
             <label for="kh-ap-contact-phone" class="block text-xs font-bold text-slate-700 mb-1.5">Primary Phone *</label>
             <input id="kh-ap-contact-phone" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" data-kh-phone-input="true" required value="${esc(formatIndianPhoneDisplay(cd.phone))}" placeholder="+91 9876543210" data-testid="ap-contact-phone" class="w-full h-11 rounded-xl px-3.5 text-sm font-mono outline-none focus:ring-2 focus:ring-blue-900/30" />
           </div>
           <div>
-            <label for="kh-ap-contact-email" class="block text-xs font-bold text-slate-700 mb-1.5">Support Email</label>
-            <input id="kh-ap-contact-email" type="email" value="${esc(cd.email)}" placeholder="support@kirayahub.in" data-testid="ap-contact-email" class="w-full h-11 rounded-xl px-3.5 text-sm outline-none focus:ring-2 focus:ring-blue-900/30" />
+            <label for="kh-ap-contact-email" class="kh-contact-important-label flex items-center justify-between gap-2 text-xs font-bold text-slate-700 mb-1.5"><span>Support Email <span class="kh-contact-req-star" aria-hidden="true">*</span></span><span class="kh-contact-imp-tag">Important</span></label>
+            <input id="kh-ap-contact-email" type="email" required value="${esc(cd.email)}" placeholder="support@kirayahub.in" data-testid="ap-contact-email" class="kh-contact-important-input w-full h-11 rounded-xl px-3.5 text-sm outline-none focus:ring-2 focus:ring-amber-500/30" />
           </div>
           <div>
-            <label for="kh-ap-contact-phone2" class="block text-xs font-bold text-slate-700 mb-1.5">Secondary / Emergency Phone</label>
-            <input id="kh-ap-contact-phone2" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" data-kh-phone-input="true" value="${esc(formatIndianPhoneDisplay(cd.secondaryPhone))}" placeholder="+91 9123456789" data-testid="ap-contact-phone2" class="w-full h-11 rounded-xl px-3.5 text-sm font-mono outline-none focus:ring-2 focus:ring-blue-900/30" />
+            <label for="kh-ap-contact-phone2" class="kh-contact-important-label flex items-center justify-between gap-2 text-xs font-bold text-slate-700 mb-1.5"><span>Secondary / Emergency Phone <span class="kh-contact-req-star" aria-hidden="true">*</span></span><span class="kh-contact-imp-tag">Important</span></label>
+            <input id="kh-ap-contact-phone2" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" data-kh-phone-input="true" required value="${esc(formatIndianPhoneDisplay(cd.secondaryPhone))}" placeholder="+91 9123456789" data-testid="ap-contact-phone2" class="kh-contact-important-input w-full h-11 rounded-xl px-3.5 text-sm font-mono outline-none focus:ring-2 focus:ring-amber-500/30" />
           </div>
           <div class="sm:col-span-2">
-            <label for="kh-ap-contact-address" class="block text-xs font-bold text-slate-700 mb-1.5">Office / Property Address</label>
-            <input id="kh-ap-contact-address" type="text" value="${esc(cd.address)}" placeholder="Plot No., Sector, Landmark, City, PIN" data-testid="ap-contact-address" class="w-full h-11 rounded-xl px-3.5 text-sm outline-none focus:ring-2 focus:ring-blue-900/30" />
+            <label for="kh-ap-contact-address" class="kh-contact-important-label flex items-center justify-between gap-2 text-xs font-bold text-slate-700 mb-1.5"><span>Office / Property Address <span class="kh-contact-req-star" aria-hidden="true">*</span></span><span class="kh-contact-imp-tag">Important</span></label>
+            <input id="kh-ap-contact-address" type="text" required value="${esc(cd.address)}" placeholder="Plot No., Sector, Landmark, City, PIN" data-testid="ap-contact-address" class="kh-contact-important-input w-full h-11 rounded-xl px-3.5 text-sm outline-none focus:ring-2 focus:ring-amber-500/30" />
           </div>
         </div>
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-4 border-t border-slate-200/80">

@@ -2328,3 +2328,415 @@ async function deleteFirebaseMaintenanceTicket(ticket) {
     } catch {}
   }
 }
+
+/* ============================================================================
+ * FORGOT PASSWORD WORKFLOW (FIRESTORE OTP, DAILY LIMIT & 15-MIN RESET LINK)
+ * ========================================================================== */
+const FORGOT_PASSWORD_ERRORS = {
+  NOT_FOUND: "Email not found in our records.",
+  DAILY_LIMIT: "Daily limit of 5 OTPs reached for this Gmail. Try again tomorrow.",
+  INVALID_EMAIL: "Please enter a valid email address.",
+  INVALID_OTP_FORMAT: "Please enter the 6-digit OTP sent to your Gmail.",
+  OTP_INVALID: "Invalid OTP. Please check the 6-digit code sent to your Gmail.",
+  OTP_EXPIRED: "This OTP has expired. Please request a new 6-digit OTP.",
+  DB_UNAVAILABLE: "Unable to connect to the database. Please try again.",
+  SEND_FAILED: "Could not send email right now. Please check your connection and try again.",
+};
+
+const FORGOT_PASSWORD_SUCCESS_MESSAGE =
+  "OTP verified! A password reset link valid for 15 minutes has been sent to your Gmail.";
+
+function normalizeRecoveryEmail(rawEmail) {
+  return String(rawEmail || "").trim().toLowerCase();
+}
+
+function isValidRecoveryEmail(rawEmail) {
+  const normalized = normalizeRecoveryEmail(rawEmail);
+  if (!normalized || normalized.length > 254) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized);
+}
+
+function sanitizeEmailForFirestoreDocId(rawEmail) {
+  const normalized = normalizeRecoveryEmail(rawEmail);
+  const cleaned = normalized
+    .replace(/[^a-z0-9_-]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 180);
+  if (!cleaned || cleaned === "." || cleaned === "..") {
+    return "invalid_email_key";
+  }
+  return cleaned;
+}
+
+function getRecoveryDateKey(nowMs = Date.now()) {
+  const d = new Date(Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now());
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function evaluateDailyOtpLimit(limitRecord, todayStr, maxPerDay = FORGOT_PASSWORD_MAX_DAILY_OTPS) {
+  const limit = Number.isFinite(Number(maxPerDay)) && Number(maxPerDay) > 0 ? Number(maxPerDay) : 5;
+  const sameDay = Boolean(limitRecord && String(limitRecord.date || "").trim() === String(todayStr || "").trim());
+  const currentCount = sameDay ? Math.max(0, Number(limitRecord.count || 0)) : 0;
+  if (sameDay && currentCount >= limit) {
+    return {
+      allowed: false,
+      count: currentCount,
+      nextCount: currentCount,
+      error: FORGOT_PASSWORD_ERRORS.DAILY_LIMIT,
+    };
+  }
+  return {
+    allowed: true,
+    count: currentCount,
+    nextCount: currentCount + 1,
+    error: null,
+  };
+}
+
+function getCryptoApi(customCrypto) {
+  if (customCrypto && typeof customCrypto.getRandomValues === "function") return customCrypto;
+  if (typeof globalThis !== "undefined" && globalThis.crypto && typeof globalThis.crypto.getRandomValues === "function") {
+    return globalThis.crypto;
+  }
+  if (typeof window !== "undefined" && window.crypto && typeof window.crypto.getRandomValues === "function") {
+    return window.crypto;
+  }
+  return null;
+}
+
+function generateSixDigitOtp(customCrypto) {
+  const cryptoApi = getCryptoApi(customCrypto);
+  const range = 900000;
+  if (cryptoApi) {
+    const buf = new Uint32Array(1);
+    const maxValid = Math.floor(0x100000000 / range) * range;
+    let val = 0;
+    do {
+      cryptoApi.getRandomValues(buf);
+      val = buf[0];
+    } while (val >= maxValid);
+    return String(100000 + (val % range));
+  }
+  return String(Math.floor(100000 + Math.random() * range));
+}
+
+function generatePasswordResetToken(customCrypto) {
+  const cryptoApi = getCryptoApi(customCrypto);
+  if (cryptoApi) {
+    const bytes = new Uint8Array(32);
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  let out = "";
+  while (out.length < 64) {
+    out += Math.floor(Math.random() * 0xffffffff)
+      .toString(16)
+      .padStart(8, "0");
+  }
+  return out.slice(0, 64);
+}
+
+function buildPasswordResetLink(token, baseUrl = FORGOT_PASSWORD_RESET_BASE_URL) {
+  const cleanBase = String(baseUrl || "https://voxiodev.github.io/KirayaHub-Forget-Password/")
+    .trim()
+    .replace(/\/?$/, "/");
+  return `${cleanBase}?token=${encodeURIComponent(String(token || "").trim())}`;
+}
+
+function constantTimeStringEqual(a, b) {
+  const strA = String(a || "");
+  const strB = String(b || "");
+  if (strA.length !== strB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < strA.length; i += 1) {
+    diff |= strA.charCodeAt(i) ^ strB.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function validateStoredOtpRecord(record, enteredOtp, nowMs = Date.now()) {
+  const cleanedOtp = String(enteredOtp || "").trim();
+  if (!/^\d{6}$/.test(cleanedOtp)) {
+    return {
+      ok: false,
+      reason: "format",
+      error: FORGOT_PASSWORD_ERRORS.INVALID_OTP_FORMAT,
+    };
+  }
+  if (!record || typeof record !== "object" || !record.otp) {
+    return {
+      ok: false,
+      reason: "missing",
+      error: FORGOT_PASSWORD_ERRORS.OTP_INVALID,
+    };
+  }
+  const expiresAt = Number(record.expiresAt);
+  if (!Number.isFinite(expiresAt) || Number(nowMs) > expiresAt) {
+    return {
+      ok: false,
+      reason: "expired",
+      error: FORGOT_PASSWORD_ERRORS.OTP_EXPIRED,
+    };
+  }
+  const storedOtp = String(record.otp).trim();
+  if (!constantTimeStringEqual(storedOtp, cleanedOtp)) {
+    return {
+      ok: false,
+      reason: "mismatch",
+      error: FORGOT_PASSWORD_ERRORS.OTP_INVALID,
+    };
+  }
+  return {
+    ok: true,
+    collectionName: String(record.collectionName || "").trim(),
+    docId: String(record.docId || "").trim(),
+  };
+}
+
+async function findRecoveryAccountByEmailInFirestore(rawEmail, deps = {}) {
+  const normalizedEmail = normalizeRecoveryEmail(rawEmail);
+  if (!isValidRecoveryEmail(normalizedEmail)) {
+    return { found: false, error: FORGOT_PASSWORD_ERRORS.INVALID_EMAIL };
+  }
+  const db = deps.db !== undefined ? deps.db : getFirebaseDb();
+  if (!db) {
+    return { found: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+  const getDocsFn = deps.getDocsFn || getDocs;
+  const collectionFn = deps.collectionFn || collection;
+  const colsToCheck = [FIREBASE_COLLECTIONS.FALLBACK_USERS, FIREBASE_COLLECTIONS.PRIMARY_USERS];
+
+  const results = await Promise.allSettled(
+    colsToCheck.map((colName) => getDocsFn(collectionFn(db, colName)))
+  );
+
+  let anyCollectionReadable = false;
+  for (let i = 0; i < colsToCheck.length; i += 1) {
+    const colName = colsToCheck[i];
+    const res = results[i];
+    if (res.status !== "fulfilled" || !res.value) continue;
+    anyCollectionReadable = true;
+    const snap = res.value;
+    let matchedDocId = null;
+    const inspectDoc = (d) => {
+      if (matchedDocId) return;
+      const data = typeof d.data === "function" ? d.data() || {} : d.data || {};
+      const candidateEmail =
+        (typeof data.email === "string" && data.email.trim()) ||
+        (typeof data.Email === "string" && data.Email.trim()) ||
+        (typeof data.emailAddress === "string" && data.emailAddress.trim()) ||
+        "";
+      const docEmail = normalizeRecoveryEmail(candidateEmail);
+      if (docEmail && docEmail === normalizedEmail) {
+        matchedDocId = String(d.id || "");
+      }
+    };
+    if (typeof snap.forEach === "function") {
+      snap.forEach(inspectDoc);
+    } else if (Array.isArray(snap.docs)) {
+      snap.docs.forEach(inspectDoc);
+    }
+    if (matchedDocId) {
+      return {
+        found: true,
+        collectionName: colName,
+        docId: matchedDocId,
+        email: normalizedEmail,
+      };
+    }
+  }
+
+  if (!anyCollectionReadable) {
+    return { found: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+  return { found: false, error: FORGOT_PASSWORD_ERRORS.NOT_FOUND };
+}
+
+async function sendPasswordRecoveryAppsScriptEmail(payload, deps = {}) {
+  const fetchFn = deps.fetchFn || (typeof fetch === "function" ? fetch.bind(globalThis) : null);
+  const endpoint = String(
+    deps.appsScriptUrl !== undefined ? deps.appsScriptUrl : FORGOT_PASSWORD_APPS_SCRIPT_URL
+  ).trim();
+  if (!fetchFn || !endpoint) {
+    throw new Error("Apps Script endpoint unavailable");
+  }
+  await fetchFn(endpoint, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload),
+  });
+}
+
+async function requestPasswordRecoveryOtp(rawEmail, deps = {}) {
+  const normalizedEmail = normalizeRecoveryEmail(rawEmail);
+  if (!isValidRecoveryEmail(normalizedEmail)) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.INVALID_EMAIL };
+  }
+  const db = deps.db !== undefined ? deps.db : getFirebaseDb();
+  if (!db) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+  const docFn = deps.docFn || doc;
+  const getDocFn = deps.getDocFn || getDoc;
+  const setDocFn = deps.setDocFn || setDoc;
+  const nowMs = typeof deps.nowFn === "function" ? Number(deps.nowFn()) : Date.now();
+  const todayStr = getRecoveryDateKey(nowMs);
+
+  // 1. Check both users and admins collections (case-insensitive)
+  const accountMatch = await findRecoveryAccountByEmailInFirestore(normalizedEmail, {
+    ...deps,
+    db,
+  });
+  if (!accountMatch.found) {
+    return { ok: false, error: accountMatch.error || FORGOT_PASSWORD_ERRORS.NOT_FOUND };
+  }
+
+  // 2. Enforce daily limit of 5 OTPs per Gmail in otp_limits
+  const emailDocKey = sanitizeEmailForFirestoreDocId(normalizedEmail);
+  const limitRef = docFn(db, FIREBASE_COLLECTIONS.OTP_LIMITS, emailDocKey);
+  let limitData = null;
+  try {
+    const limitSnap = await getDocFn(limitRef);
+    const exists = typeof limitSnap.exists === "function" ? limitSnap.exists() : Boolean(limitSnap.exists);
+    if (exists) {
+      limitData = typeof limitSnap.data === "function" ? limitSnap.data() || {} : limitSnap.data || {};
+    }
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+
+  const limitEval = evaluateDailyOtpLimit(limitData, todayStr, FORGOT_PASSWORD_MAX_DAILY_OTPS);
+  if (!limitEval.allowed) {
+    return { ok: false, error: limitEval.error };
+  }
+
+  // 3. Generate 6-digit OTP (5-minute expiry), persist limit + OTP, and send via Apps Script
+  const otp = typeof deps.generateOtpFn === "function" ? String(deps.generateOtpFn()) : generateSixDigitOtp(deps.crypto);
+  const expiresAt = nowMs + FORGOT_PASSWORD_OTP_TTL_MS;
+  const otpRef = docFn(db, FIREBASE_COLLECTIONS.PASSWORD_OTPS, emailDocKey);
+
+  try {
+    await setDocFn(limitRef, {
+      date: todayStr,
+      count: limitEval.nextCount,
+    });
+    await setDocFn(otpRef, {
+      otp,
+      expiresAt,
+      collectionName: accountMatch.collectionName,
+      docId: accountMatch.docId,
+    });
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+
+  try {
+    await sendPasswordRecoveryAppsScriptEmail(
+      {
+        type: "otp",
+        email: normalizedEmail,
+        otp,
+      },
+      deps
+    );
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.SEND_FAILED };
+  }
+
+  return {
+    ok: true,
+    email: normalizedEmail,
+    collectionName: accountMatch.collectionName,
+    docId: accountMatch.docId,
+    expiresAt,
+    dailyCount: limitEval.nextCount,
+    message: `A 6-digit OTP has been sent to ${normalizedEmail}. It is valid for 5 minutes.`,
+  };
+}
+
+async function verifyPasswordRecoveryOtpAndSendLink(rawEmail, enteredOtp, deps = {}) {
+  const normalizedEmail = normalizeRecoveryEmail(rawEmail);
+  if (!isValidRecoveryEmail(normalizedEmail)) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.INVALID_EMAIL };
+  }
+  const cleanedOtp = String(enteredOtp || "").trim();
+  if (!/^\d{6}$/.test(cleanedOtp)) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.INVALID_OTP_FORMAT };
+  }
+  const db = deps.db !== undefined ? deps.db : getFirebaseDb();
+  if (!db) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+  const docFn = deps.docFn || doc;
+  const getDocFn = deps.getDocFn || getDoc;
+  const setDocFn = deps.setDocFn || setDoc;
+  const deleteDocFn = deps.deleteDocFn || deleteDoc;
+  const nowMs = typeof deps.nowFn === "function" ? Number(deps.nowFn()) : Date.now();
+
+  const emailDocKey = sanitizeEmailForFirestoreDocId(normalizedEmail);
+  const otpRef = docFn(db, FIREBASE_COLLECTIONS.PASSWORD_OTPS, emailDocKey);
+
+  let otpRecord = null;
+  try {
+    const otpSnap = await getDocFn(otpRef);
+    const exists = typeof otpSnap.exists === "function" ? otpSnap.exists() : Boolean(otpSnap.exists);
+    if (exists) {
+      otpRecord = typeof otpSnap.data === "function" ? otpSnap.data() || {} : otpSnap.data || {};
+    }
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+
+  const validation = validateStoredOtpRecord(otpRecord, cleanedOtp, nowMs);
+  if (!validation.ok) {
+    return { ok: false, error: validation.error, reason: validation.reason };
+  }
+
+  const token =
+    typeof deps.generateTokenFn === "function"
+      ? String(deps.generateTokenFn())
+      : generatePasswordResetToken(deps.crypto);
+  const resetExpiresAt = nowMs + FORGOT_PASSWORD_TOKEN_TTL_MS;
+  const tokenRef = docFn(db, FIREBASE_COLLECTIONS.RESET_TOKENS, token);
+
+  try {
+    // Delete the consumed OTP record first to prevent replay
+    await deleteDocFn(otpRef);
+    // Save unique token as document ID in reset_tokens (15-minute expiry)
+    await setDocFn(tokenRef, {
+      collectionName: validation.collectionName,
+      docId: validation.docId,
+      expiresAt: resetExpiresAt,
+    });
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+
+  const resetLink = buildPasswordResetLink(token, deps.resetBaseUrl || FORGOT_PASSWORD_RESET_BASE_URL);
+  try {
+    await sendPasswordRecoveryAppsScriptEmail(
+      {
+        type: "link",
+        email: normalizedEmail,
+        link: resetLink,
+      },
+      deps
+    );
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.SEND_FAILED };
+  }
+
+  return {
+    ok: true,
+    email: normalizedEmail,
+    token,
+    link: resetLink,
+    expiresAt: resetExpiresAt,
+    message: FORGOT_PASSWORD_SUCCESS_MESSAGE,
+  };
+}
