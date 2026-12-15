@@ -1424,7 +1424,7 @@ function renderHistoryRentCell(bill) {
     </div>`;
 }
 
-function formatOtherChargesCellDetails(bill) {
+function formatAdditionalLateFeeCellDetails(bill) {
   const b = bill || {};
   const customName = String(b.customChargeName || "").trim();
   const isDiscount = b.customChargeType === "discount" || b.customChargeType === "deduct";
@@ -1432,10 +1432,6 @@ function formatOtherChargesCellDetails(bill) {
   const customAmt = Number.isFinite(rawCustomAmt) && rawCustomAmt > 0 ? roundMoney(Math.abs(rawCustomAmt)) : 0;
   const rawLateFee = Number(b.lateFeeAmount);
   const lateFee = Number.isFinite(rawLateFee) && rawLateFee > 0 ? roundMoney(Math.abs(rawLateFee)) : 0;
-  const rawCarryAmt = Number(b.carryForwardAmount);
-  const carryAmt = Number.isFinite(rawCarryAmt) && rawCarryAmt !== 0 ? roundMoney(Math.abs(rawCarryAmt)) : 0;
-  const isAdvance = b.carryForwardType === "advance";
-  const signedCarry = isAdvance ? -carryAmt : carryAmt;
 
   const hasExplicitNetAdd =
     b.netAdditional !== undefined &&
@@ -1446,10 +1442,10 @@ function formatOtherChargesCellDetails(bill) {
   const computedNetAdd = roundMoney((isDiscount ? -customAmt : customAmt) + lateFee);
 
   const items = [];
-  let resolvedNetAdd = computedNetAdd;
+  let total = computedNetAdd;
 
   if (customAmt === 0 && lateFee === 0 && explicitNetAdd !== 0) {
-    resolvedNetAdd = explicitNetAdd;
+    total = explicitNetAdd;
     const isNeg = explicitNetAdd < 0;
     const lbl = customName || (isNeg ? "Discount" : "Additional");
     items.push({
@@ -1472,14 +1468,80 @@ function formatOtherChargesCellDetails(bill) {
     }
   }
 
+  const isEmpty = items.length === 0;
+  const totalText = isEmpty
+    ? "₹0"
+    : total > 0
+    ? `Total: +₹${formatINR(total)}`
+    : total < 0
+    ? `Total: -₹${formatINR(Math.abs(total))}`
+    : "Total: ₹0";
+
+  return {
+    items,
+    total,
+    totalText,
+    isEmpty,
+    tone: total > 0 ? "positive" : total < 0 ? "negative" : "neutral",
+  };
+}
+
+function renderHistoryAdditionalLateFeeCell(bill) {
+  const details = formatAdditionalLateFeeCellDetails(bill);
+  if (details.isEmpty) {
+    return `
+      <div class="kh-other-cell-stack" data-testid="history-additional-late-fee-cell-${esc(bill.id)}">
+        <span class="kh-other-line kh-other-line-empty" data-testid="additional-late-fee-empty">₹0</span>
+      </div>`;
+  }
+  const itemLines = details.items
+    .map((item) => {
+      const cls =
+        item.kind === "discount"
+          ? "kh-other-line kh-other-line-discount"
+          : item.kind === "lateFee"
+          ? "kh-other-line kh-other-line-late"
+          : "kh-other-line kh-other-line-item";
+      return `<span class="${cls}" data-testid="additional-late-fee-item">${esc(item.text)}</span>`;
+    })
+    .join("");
+  const totalCls =
+    details.tone === "negative"
+      ? "kh-other-line kh-other-line-total kh-other-line-total-neg"
+      : "kh-other-line kh-other-line-total";
+  return `
+    <div class="kh-other-cell-stack" data-testid="history-additional-late-fee-cell-${esc(bill.id)}">
+      ${itemLines}
+      <span class="${totalCls}" data-testid="additional-late-fee-total">${esc(details.totalText)}</span>
+    </div>`;
+}
+
+function formatOtherChargesCellDetails(bill) {
+  const b = bill || {};
+  const rawCarryAmt = Number(b.carryForwardAmount);
+  const carryAmt = Number.isFinite(rawCarryAmt) && rawCarryAmt !== 0 ? roundMoney(Math.abs(rawCarryAmt)) : 0;
+  const isAdvance = b.carryForwardType === "advance";
+  const signedCarry = isAdvance ? -carryAmt : carryAmt;
+  const rawExtraOther = Number(b.otherChargesAmount);
+  const extraOther = Number.isFinite(rawExtraOther) && rawExtraOther !== 0 ? roundMoney(rawExtraOther) : 0;
+  const extraOtherLabel = String(b.otherChargesName || "").trim() || (extraOther < 0 ? "Credit" : "Other");
+
+  const items = [];
   if (carryAmt > 0) {
     items.push({
       kind: isAdvance ? "discount" : "carry",
       text: `${isAdvance ? "Prev Adv" : "Prev Due"}: ${isAdvance ? "-" : "+"}₹${formatINR(carryAmt)}`,
     });
   }
+  if (extraOther !== 0) {
+    const isNeg = extraOther < 0;
+    items.push({
+      kind: isNeg ? "discount" : "charge",
+      text: `${extraOtherLabel}: ${isNeg ? "-" : "+"}₹${formatINR(Math.abs(extraOther))}`,
+    });
+  }
 
-  const total = roundMoney(resolvedNetAdd + signedCarry);
+  const total = roundMoney(signedCarry + extraOther);
   const isEmpty = items.length === 0;
   const totalText = isEmpty
     ? "₹0"
@@ -1511,8 +1573,6 @@ function renderHistoryOtherChargesCell(bill) {
       const cls =
         item.kind === "discount"
           ? "kh-other-line kh-other-line-discount"
-          : item.kind === "lateFee"
-          ? "kh-other-line kh-other-line-late"
           : "kh-other-line kh-other-line-item";
       return `<span class="${cls}" data-testid="other-charges-item">${esc(item.text)}</span>`;
     })
@@ -1544,7 +1604,7 @@ function renderTabHistory(flatBills) {
         <span class="kh-history-record-count text-xs font-mono text-slate-300">${sorted.length} ${sorted.length === 1 ? "Record" : "Records"}</span>
       </div>
       <div id="kh-history-table-scroll" class="kh-history-table-scroll overflow-x-auto" data-testid="history-table-scroll">
-        <table class="w-full min-w-[1520px] text-left text-sm whitespace-nowrap">
+        <table class="w-full min-w-[1720px] text-left text-sm whitespace-nowrap">
           <thead class="bg-white/5 text-[11px] uppercase tracking-wider text-slate-300 border-b border-white/15">
             <tr>
               <th class="px-4 py-3">Month &amp; Year</th>
@@ -1553,6 +1613,7 @@ function renderTabHistory(flatBills) {
               <th class="px-4 py-3 text-left">Electricity</th>
               <th class="px-4 py-3 text-left">Gas</th>
               <th class="px-4 py-3 text-left">Water</th>
+              <th class="px-4 py-3 text-left">Additional Charge &amp; Late Fee</th>
               <th class="px-4 py-3 text-left">Other Charges</th>
               <th class="px-4 py-3 text-right">Grand Total</th>
               <th class="px-4 py-3 text-left">Paid</th>
@@ -1576,6 +1637,7 @@ function renderTabHistory(flatBills) {
                       <td class="px-4 py-3 align-middle text-left">${renderHistoryMeterBreakdownCell(bill.electricity, "electricity", bill)}</td>
                       <td class="px-4 py-3 align-middle text-left">${renderHistoryMeterBreakdownCell(bill.pngGas, "gas", bill)}</td>
                       <td class="px-4 py-3 align-middle text-left">${renderHistoryMeterBreakdownCell(bill.water, "water", bill)}</td>
+                      <td class="kh-history-additional-cell px-4 py-3 align-middle text-left" data-testid="history-additional-late-fee-${esc(bill.id)}">${renderHistoryAdditionalLateFeeCell(bill)}</td>
                       <td class="kh-history-other-cell px-4 py-3 align-middle text-left" data-testid="history-other-charges-${esc(bill.id)}">${renderHistoryOtherChargesCell(bill)}</td>
                       <td class="kh-history-grand-total px-4 py-3 align-middle text-right font-bold text-white" data-testid="history-grand-total-${esc(bill.id)}">₹${formatINR(bill.grandTotalBilled)}</td>
                       <td class="kh-history-paid-cell px-4 py-3 align-middle text-left">${renderHistoryPaymentCell(bill)}</td>
@@ -1594,7 +1656,7 @@ function renderTabHistory(flatBills) {
                     </tr>`;
                 })
                 .join("") ||
-              `<tr><td colspan="11" class="kh-history-empty-cell px-6 py-10 text-center font-sans text-slate-300">No bills generated yet for this flat. Use the Calculation tab to create the first monthly bill.</td></tr>`
+              `<tr><td colspan="12" class="kh-history-empty-cell px-6 py-10 text-center font-sans text-slate-300">No bills generated yet for this flat. Use the Calculation tab to create the first monthly bill.</td></tr>`
             }
           </tbody>
         </table>

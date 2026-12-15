@@ -95,7 +95,7 @@ function makeBaseBill(overrides = {}) {
   };
 }
 
-test("renderTabHistory places Other Charges column immediately right of Water and before Grand Total", () => {
+test("renderTabHistory places Additional Charge & Late Fee right of Water and before Other Charges and Grand Total", () => {
   const html = ctx.renderTabHistory([makeBaseBill()]);
   const thMatches = [...html.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) =>
     m[1].replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").trim()
@@ -107,6 +107,7 @@ test("renderTabHistory places Other Charges column immediately right of Water an
     "Electricity",
     "Gas",
     "Water",
+    "Additional Charge & Late Fee",
     "Other Charges",
     "Grand Total",
     "Paid",
@@ -114,26 +115,33 @@ test("renderTabHistory places Other Charges column immediately right of Water an
     "Action",
   ]);
   const waterIdx = html.indexOf('data-testid="history-meter-cell-water"');
+  const addlIdx = html.indexOf('data-testid="history-additional-late-fee-bill_1"');
   const otherIdx = html.indexOf('data-testid="history-other-charges-bill_1"');
   const grandIdx = html.indexOf('data-testid="history-grand-total-bill_1"');
-  assert.ok(waterIdx > -1 && otherIdx > waterIdx && grandIdx > otherIdx, "Other Charges cell must sit between Water and Grand Total");
+  assert.ok(
+    waterIdx > -1 && addlIdx > waterIdx && otherIdx > addlIdx && grandIdx > otherIdx,
+    "Additional Charge & Late Fee must sit between Water and Other Charges, before Grand Total"
+  );
 });
 
-test("renderTabHistory empty state uses colspan=11 to span all columns including Other Charges", () => {
+test("renderTabHistory empty state uses colspan=12 to span all columns", () => {
   const html = ctx.renderTabHistory([]);
-  assert.match(html, /<td colspan="11" class="kh-history-empty-cell/);
+  assert.match(html, /<td colspan="12" class="kh-history-empty-cell/);
 });
 
-test("formatOtherChargesCellDetails renders clean ₹0 when no custom charge, late fee, or carry-forward exists", () => {
-  const details = ctx.formatOtherChargesCellDetails(makeBaseBill());
-  assert.equal(details.isEmpty, true);
-  assert.equal(details.total, 0);
-  assert.equal(details.totalText, "₹0");
-  const cellHtml = ctx.renderHistoryOtherChargesCell(makeBaseBill());
-  assert.match(cellHtml, /data-testid="other-charges-empty">₹0<\/span>/);
+test("formatAdditionalLateFeeCellDetails and formatOtherChargesCellDetails render clean ₹0 when empty", () => {
+  const base = makeBaseBill();
+  const addl = ctx.formatAdditionalLateFeeCellDetails(base);
+  const other = ctx.formatOtherChargesCellDetails(base);
+  assert.equal(addl.isEmpty, true);
+  assert.equal(addl.totalText, "₹0");
+  assert.equal(other.isEmpty, true);
+  assert.equal(other.totalText, "₹0");
+  assert.match(ctx.renderHistoryAdditionalLateFeeCell(base), /data-testid="additional-late-fee-empty">₹0<\/span>/);
+  assert.match(ctx.renderHistoryOtherChargesCell(base), /data-testid="other-charges-empty">₹0<\/span>/);
 });
 
-test("formatOtherChargesCellDetails breaks down custom charge, late fee, and carry-forward pending due", () => {
+test("Additional Charge & Late Fee shows custom charge + late fee while Other Charges shows carry-forward without duplication", () => {
   const bill = makeBaseBill({
     id: "bill_combo",
     customChargeName: "Parking",
@@ -145,23 +153,35 @@ test("formatOtherChargesCellDetails breaks down custom charge, late fee, and car
     carryForwardAmount: 1200,
     grandTotalBilled: 17650,
   });
-  const details = ctx.formatOtherChargesCellDetails(bill);
-  assert.equal(details.isEmpty, false);
-  assert.equal(details.total, 1850);
-  assert.equal(details.totalText, "Total: +₹1,850");
-  assert.equal(details.tone, "positive");
+  const addl = ctx.formatAdditionalLateFeeCellDetails(bill);
+  assert.equal(addl.isEmpty, false);
+  assert.equal(addl.total, 650);
+  assert.equal(addl.totalText, "Total: +₹650");
+  assert.equal(addl.tone, "positive");
   assert.deepEqual(
-    Array.from(details.items, (i) => i.text),
-    ["Parking: +₹500", "Late Fee: +₹150", "Prev Due: +₹1,200"]
+    Array.from(addl.items, (i) => i.text),
+    ["Parking: +₹500", "Late Fee: +₹150"]
   );
-  const cellHtml = ctx.renderHistoryOtherChargesCell(bill);
-  assert.match(cellHtml, /Parking: \+₹500/);
-  assert.match(cellHtml, /Late Fee: \+₹150/);
-  assert.match(cellHtml, /Prev Due: \+₹1,200/);
-  assert.match(cellHtml, /data-testid="other-charges-total">Total: \+₹1,850<\/span>/);
+  const addlHtml = ctx.renderHistoryAdditionalLateFeeCell(bill);
+  assert.match(addlHtml, /Parking: \+₹500/);
+  assert.match(addlHtml, /Late Fee: \+₹150/);
+  assert.match(addlHtml, /data-testid="additional-late-fee-total">Total: \+₹650<\/span>/);
+
+  const other = ctx.formatOtherChargesCellDetails(bill);
+  assert.equal(other.isEmpty, false);
+  assert.equal(other.total, 1200);
+  assert.equal(other.totalText, "Total: +₹1,200");
+  assert.deepEqual(
+    Array.from(other.items, (i) => i.text),
+    ["Prev Due: +₹1,200"]
+  );
+  const otherHtml = ctx.renderHistoryOtherChargesCell(bill);
+  assert.match(otherHtml, /Prev Due: \+₹1,200/);
+  assert.match(otherHtml, /data-testid="other-charges-total">Total: \+₹1,200<\/span>/);
+  assert.doesNotMatch(otherHtml, /Parking|Late Fee/);
 });
 
-test("formatOtherChargesCellDetails handles discounts and carry-forward advance with negative total", () => {
+test("discounts appear in Additional Charge & Late Fee and carry-forward advance appears in Other Charges with negative tone", () => {
   const bill = makeBaseBill({
     id: "bill_disc",
     customChargeName: "Festival Waiver",
@@ -172,51 +192,44 @@ test("formatOtherChargesCellDetails handles discounts and carry-forward advance 
     carryForwardType: "advance",
     carryForwardAmount: 700,
   });
-  const details = ctx.formatOtherChargesCellDetails(bill);
-  assert.equal(details.total, -1000);
-  assert.equal(details.totalText, "Total: -₹1,000");
-  assert.equal(details.tone, "negative");
+  const addl = ctx.formatAdditionalLateFeeCellDetails(bill);
+  assert.equal(addl.total, -300);
+  assert.equal(addl.totalText, "Total: -₹300");
+  assert.equal(addl.tone, "negative");
   assert.deepEqual(
-    Array.from(details.items, (i) => i.text),
-    ["Festival Waiver: -₹300", "Prev Adv: -₹700"]
+    Array.from(addl.items, (i) => i.text),
+    ["Festival Waiver: -₹300"]
   );
-  const cellHtml = ctx.renderHistoryOtherChargesCell(bill);
-  assert.match(cellHtml, /kh-other-line-total-neg/);
-  assert.match(cellHtml, /Total: -₹1,000/);
+  assert.match(ctx.renderHistoryAdditionalLateFeeCell(bill), /kh-other-line-total-neg/);
+
+  const other = ctx.formatOtherChargesCellDetails(bill);
+  assert.equal(other.total, -700);
+  assert.equal(other.totalText, "Total: -₹700");
+  assert.equal(other.tone, "negative");
+  assert.deepEqual(
+    Array.from(other.items, (i) => i.text),
+    ["Prev Adv: -₹700"]
+  );
+  assert.match(ctx.renderHistoryOtherChargesCell(bill), /kh-other-line-total-neg/);
 });
 
-test("formatOtherChargesCellDetails supports legacy bills with only netAdditional populated", () => {
+test("formatAdditionalLateFeeCellDetails supports legacy bills with only netAdditional populated and escapes HTML", () => {
   const bill = makeBaseBill({
     id: "bill_legacy",
-    customChargeName: "Society Maintenance",
+    customChargeName: "<Society & Maintenance>",
     customChargeAmount: 0,
     lateFeeAmount: 0,
     netAdditional: 450,
   });
-  const details = ctx.formatOtherChargesCellDetails(bill);
-  assert.equal(details.isEmpty, false);
-  assert.equal(details.total, 450);
+  const addl = ctx.formatAdditionalLateFeeCellDetails(bill);
+  assert.equal(addl.isEmpty, false);
+  assert.equal(addl.total, 450);
   assert.deepEqual(
-    Array.from(details.items, (i) => i.text),
-    ["Society Maintenance: +₹450"]
+    Array.from(addl.items, (i) => i.text),
+    ["<Society & Maintenance>: +₹450"]
   );
-  assert.equal(details.totalText, "Total: +₹450");
-});
-
-test("formatOtherChargesCellDetails handles offsetting charges and advances cleanly and escapes HTML", () => {
-  const bill = makeBaseBill({
-    id: "bill_offset",
-    customChargeName: "<Maintenance & Repair>",
-    customChargeType: "add",
-    customChargeAmount: 500,
-    carryForwardType: "advance",
-    carryForwardAmount: 500,
-  });
-  const details = ctx.formatOtherChargesCellDetails(bill);
-  assert.equal(details.isEmpty, false);
-  assert.equal(details.total, 0);
-  assert.equal(details.totalText, "Total: ₹0");
-  const cellHtml = ctx.renderHistoryOtherChargesCell(bill);
-  assert.match(cellHtml, /&lt;Maintenance &amp; Repair&gt;: \+₹500/);
-  assert.doesNotMatch(cellHtml, /<Maintenance/);
+  assert.equal(addl.totalText, "Total: +₹450");
+  const html = ctx.renderHistoryAdditionalLateFeeCell(bill);
+  assert.match(html, /&lt;Society &amp; Maintenance&gt;: \+₹450/);
+  assert.doesNotMatch(html, /<Society/);
 });
