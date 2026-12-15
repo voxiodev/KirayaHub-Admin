@@ -2373,6 +2373,51 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 .kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger .kh-history-grand-total {
   color: #000000 !important;
 }
+.kh-other-cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 2px;
+  line-height: 1.38;
+  font-size: 12px;
+}
+.kh-other-line {
+  white-space: nowrap;
+}
+.kh-other-line-item {
+  font-weight: 400;
+}
+.kh-other-line-late {
+  font-weight: 500;
+}
+.kh-other-line-discount {
+  font-weight: 500;
+}
+.kh-other-line-total {
+  font-weight: 700;
+}
+.kh-other-line-empty {
+  font-weight: 500;
+}
+.kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-item {
+  color: #1e293b !important;
+}
+.kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-late {
+  color: #e11d48 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-discount {
+  color: #15803d !important;
+}
+.kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-total {
+  color: #b45309 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-total-neg {
+  color: #15803d !important;
+}
+.kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-empty {
+  color: #64748b !important;
+}
 .kh-paid-cell-stack {
   display: flex;
   flex-direction: column;
@@ -2511,6 +2556,24 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 }
 .kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-meter-line-total {
   color: #38bdf8 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-item {
+  color: #e2e8f0 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-late {
+  color: #fb7185 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-discount {
+  color: #34d399 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-total {
+  color: #fbbf24 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-total-neg {
+  color: #34d399 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-other-line-empty {
+  color: #94a3b8 !important;
 }
 .kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-history-grand-total {
   color: #ffffff !important;
