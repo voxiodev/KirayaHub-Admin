@@ -54,6 +54,7 @@ const FIREBASE_COLLECTIONS = {
   CHAT_ROOMS: "private_chat_rooms",
   OTP_LIMITS: "otp_limits",
   PASSWORD_OTPS: "password_otps",
+  PROFILE_EMAIL_OTPS: "profile_email_otps",
   RESET_TOKENS: "reset_tokens",
 };
 
@@ -585,6 +586,8 @@ const state = {
   profileFormError: null,
   profileNameDraft: null,
   profilePersonalDraft: null,
+  profileEmailOtp: null,
+  profileEmailOtpSending: false,
   settingsOpen: false,
   createUserMatchedRecord: null,
   deletedUserDocIds: new Set(),

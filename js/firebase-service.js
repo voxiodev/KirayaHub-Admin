@@ -2740,3 +2740,130 @@ async function verifyPasswordRecoveryOtpAndSendLink(rawEmail, enteredOtp, deps =
     message: FORGOT_PASSWORD_SUCCESS_MESSAGE,
   };
 }
+
+async function sendProfileEmailVerificationOtp(rawEmail, meta = {}, deps = {}) {
+  const normalizedEmail = normalizeRecoveryEmail(rawEmail);
+  if (!isValidRecoveryEmail(normalizedEmail)) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.INVALID_EMAIL };
+  }
+  const db = deps.db !== undefined ? deps.db : getFirebaseDb();
+  if (!db) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+  const docFn = deps.docFn || doc;
+  const getDocFn = deps.getDocFn || getDoc;
+  const setDocFn = deps.setDocFn || setDoc;
+  const nowMs = typeof deps.nowFn === "function" ? Number(deps.nowFn()) : Date.now();
+  const todayStr = getRecoveryDateKey(nowMs);
+
+  const emailDocKey = sanitizeEmailForFirestoreDocId(normalizedEmail);
+  const limitRef = docFn(db, FIREBASE_COLLECTIONS.OTP_LIMITS, emailDocKey);
+  let limitData = null;
+  try {
+    const limitSnap = await getDocFn(limitRef);
+    const exists = typeof limitSnap.exists === "function" ? limitSnap.exists() : Boolean(limitSnap.exists);
+    if (exists) {
+      limitData = typeof limitSnap.data === "function" ? limitSnap.data() || {} : limitSnap.data || {};
+    }
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+
+  const limitEval = evaluateDailyOtpLimit(limitData, todayStr, FORGOT_PASSWORD_MAX_DAILY_OTPS);
+  if (!limitEval.allowed) {
+    return { ok: false, error: limitEval.error };
+  }
+
+  const otp =
+    typeof deps.generateOtpFn === "function" ? String(deps.generateOtpFn()) : generateSixDigitOtp(deps.crypto);
+  const expiresAt = nowMs + FORGOT_PASSWORD_OTP_TTL_MS;
+  const otpCol = FIREBASE_COLLECTIONS.PROFILE_EMAIL_OTPS || "profile_email_otps";
+  const otpRef = docFn(db, otpCol, emailDocKey);
+
+  try {
+    await setDocFn(limitRef, {
+      date: todayStr,
+      count: limitEval.nextCount,
+    });
+    await setDocFn(otpRef, {
+      otp,
+      expiresAt,
+      email: normalizedEmail,
+      userId: String((meta && meta.userId) || "").trim(),
+      purpose: "profile_email_verification",
+    });
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+
+  try {
+    await sendPasswordRecoveryAppsScriptEmail(
+      {
+        type: "otp",
+        email: normalizedEmail,
+        otp,
+      },
+      deps
+    );
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.SEND_FAILED };
+  }
+
+  return {
+    ok: true,
+    email: normalizedEmail,
+    expiresAt,
+    dailyCount: limitEval.nextCount,
+    message: `A 6-digit OTP has been sent to ${normalizedEmail}. Enter it within 5 minutes to confirm and save.`,
+  };
+}
+
+async function verifyProfileEmailVerificationOtp(rawEmail, enteredOtp, deps = {}) {
+  const normalizedEmail = normalizeRecoveryEmail(rawEmail);
+  if (!isValidRecoveryEmail(normalizedEmail)) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.INVALID_EMAIL };
+  }
+  const cleanedOtp = String(enteredOtp || "").trim();
+  if (!/^\d{6}$/.test(cleanedOtp)) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.INVALID_OTP_FORMAT };
+  }
+  const db = deps.db !== undefined ? deps.db : getFirebaseDb();
+  if (!db) {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+  const docFn = deps.docFn || doc;
+  const getDocFn = deps.getDocFn || getDoc;
+  const deleteDocFn = deps.deleteDocFn || deleteDoc;
+  const nowMs = typeof deps.nowFn === "function" ? Number(deps.nowFn()) : Date.now();
+
+  const emailDocKey = sanitizeEmailForFirestoreDocId(normalizedEmail);
+  const otpCol = FIREBASE_COLLECTIONS.PROFILE_EMAIL_OTPS || "profile_email_otps";
+  const otpRef = docFn(db, otpCol, emailDocKey);
+
+  let otpRecord = null;
+  try {
+    const otpSnap = await getDocFn(otpRef);
+    const exists = typeof otpSnap.exists === "function" ? otpSnap.exists() : Boolean(otpSnap.exists);
+    if (exists) {
+      otpRecord = typeof otpSnap.data === "function" ? otpSnap.data() || {} : otpSnap.data || {};
+    }
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+
+  const validation = validateStoredOtpRecord(otpRecord, cleanedOtp, nowMs);
+  if (!validation.ok) {
+    return { ok: false, error: validation.error, reason: validation.reason };
+  }
+
+  try {
+    await deleteDocFn(otpRef);
+  } catch {
+    return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
+  }
+
+  return {
+    ok: true,
+    email: normalizedEmail,
+  };
+}

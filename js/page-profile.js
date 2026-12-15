@@ -101,7 +101,10 @@ function validatePersonalDetailsInput(raw = {}) {
   if (hasUsername && (!username || /\s/.test(username))) {
     return { ok: false, error: "Username cannot be empty or contain spaces.", draft };
   }
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!email) {
+    return { ok: false, error: "Email ID is required. Please enter a valid Email ID.", draft };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
     return { ok: false, error: "Please enter a valid Email ID.", draft };
   }
   let cleanedMobile = "";
@@ -124,6 +127,27 @@ function validatePersonalDetailsInput(raw = {}) {
   };
 }
 
+function resolveCurrentSavedProfileEmail(session, users = []) {
+  const list = Array.isArray(users) ? users : [];
+  const adminAccount =
+    list.find((u) => u && session && u.id === session.id) ||
+    list.find(
+      (u) =>
+        u &&
+        session &&
+        String(u.username || "").trim().toLowerCase() === String(session.username || "").trim().toLowerCase()
+    ) ||
+    null;
+  return String(adminAccount?.email || session?.email || "").trim().toLowerCase();
+}
+
+function shouldRequireEmailOtpForPersonalDetails(currentSavedEmail, nextEmail) {
+  const current = String(currentSavedEmail || "").trim().toLowerCase();
+  const next = String(nextEmail || "").trim().toLowerCase();
+  if (!next) return false;
+  return current !== next;
+}
+
 function applyProfileSubPageOpen(targetState, subPage) {
   if (!targetState || typeof targetState !== "object") return targetState;
   const key = String(subPage || "").trim();
@@ -132,6 +156,8 @@ function applyProfileSubPageOpen(targetState, subPage) {
   targetState.profileSubPage = key;
   targetState.profileFormError = null;
   targetState.profilePersonalDraft = null;
+  targetState.profileEmailOtp = null;
+  targetState.profileEmailOtpSending = false;
   if (key === "createUser") {
     targetState.createUserError = null;
   }
@@ -153,6 +179,8 @@ function applyProfileBackNavigation(targetState) {
   targetState.profileSubPage = null;
   targetState.profileFormError = null;
   targetState.profilePersonalDraft = null;
+  targetState.profileEmailOtp = null;
+  targetState.profileEmailOtpSending = false;
   targetState.createUserError = null;
   return targetState;
 }
@@ -870,28 +898,65 @@ function renderInlineProfileSection() {
       email: info.email,
       mobile: info.mobile,
     };
+    const otpState = state.profileEmailOtp && typeof state.profileEmailOtp === "object" ? state.profileEmailOtp : null;
+    const otpSending = Boolean(state.profileEmailOtpSending);
+    const otpBusy = Boolean(otpState && otpState.busy);
+    const lockFields = Boolean(otpState || otpSending);
     subBody = `
       <form id="kh-prof-personal-form" class="space-y-5" novalidate>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div class="sm:col-span-2">
             <label for="kh-prof-name-input" class="block text-xs font-semibold text-slate-300 mb-1.5">Display Name</label>
-            <input id="kh-prof-name-input" data-testid="profile-personal-name-input" type="text" required value="${esc(draft.name)}" placeholder="Enter display name" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 px-3.5 text-sm text-white outline-none focus:border-[#007BFF]" />
+            <input id="kh-prof-name-input" data-testid="profile-personal-name-input" type="text" required ${lockFields ? "readonly" : ""} value="${esc(draft.name)}" placeholder="Enter display name" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 px-3.5 text-sm text-white outline-none focus:border-[#007BFF]" />
           </div>
           <div>
-            <label for="kh-prof-email-input" class="block text-xs font-semibold text-slate-300 mb-1.5">Email ID <span class="font-normal opacity-60">(Optional)</span></label>
-            <input id="kh-prof-email-input" data-testid="profile-email-input" type="email" value="${esc(draft.email)}" placeholder="Optional — enter email ID (e.g. name@gmail.com)" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 px-3.5 text-sm text-white outline-none focus:border-[#007BFF]" />
+            <label for="kh-prof-email-input" class="kh-prof-important-label flex items-center justify-between gap-2 text-xs font-semibold text-slate-300 mb-1.5">
+              <span>Email ID <span class="kh-prof-req-star" aria-hidden="true">*</span></span>
+              <span class="kh-prof-imp-tag">Important</span>
+            </label>
+            <input id="kh-prof-email-input" data-testid="profile-email-input" type="email" required aria-required="true" ${lockFields ? "readonly" : ""} value="${esc(draft.email)}" placeholder="Enter your Email ID (e.g. name@gmail.com)" class="kh-prof-important-input w-full h-11 rounded-xl border border-amber-400/70 bg-slate-950 px-3.5 text-sm text-white outline-none focus:border-amber-400" />
           </div>
           <div>
             <label for="kh-prof-mobile-input" class="block text-xs font-semibold text-slate-300 mb-1.5">Mobile No.</label>
-            <input id="kh-prof-mobile-input" data-testid="profile-personal-mobile-input" type="tel" inputmode="numeric" value="${esc(draft.mobile)}" placeholder="10-digit mobile number" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 px-3.5 text-sm font-mono text-white outline-none focus:border-[#007BFF]" />
+            <input id="kh-prof-mobile-input" data-testid="profile-personal-mobile-input" type="tel" inputmode="numeric" ${lockFields ? "readonly" : ""} value="${esc(draft.mobile)}" placeholder="10-digit mobile number" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 px-3.5 text-sm font-mono text-white outline-none focus:border-[#007BFF]" />
           </div>
         </div>
-        ${state.profileFormError ? `<p data-testid="profile-form-error" class="text-xs font-semibold text-rose-400">${esc(state.profileFormError)}</p>` : ""}
-        <div class="pt-4 border-t border-white/10 flex items-center justify-end gap-3">
-          <button type="button" data-profile-back="true" data-testid="profile-subpage-cancel-btn" class="kh-profile-cancel-btn h-11 sm:h-10 px-4 rounded-xl text-sm font-semibold cursor-pointer">Cancel</button>
-          <button type="submit" data-testid="profile-save-details-btn" class="kh-profile-primary-btn h-11 sm:h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-sm font-bold text-white cursor-pointer">Save Details</button>
-        </div>
-      </form>`;
+        ${!otpState && state.profileFormError ? `<p data-testid="profile-form-error" class="text-xs font-semibold text-rose-400">${esc(state.profileFormError)}</p>` : ""}
+        ${
+          !otpState
+            ? `<div class="pt-4 border-t border-white/10 flex items-center justify-end gap-3">
+                <button type="button" data-profile-back="true" data-testid="profile-subpage-cancel-btn" class="kh-profile-cancel-btn h-11 sm:h-10 px-4 rounded-xl text-sm font-semibold cursor-pointer">Cancel</button>
+                <button type="submit" data-testid="profile-save-details-btn" ${otpSending ? "disabled" : ""} class="kh-profile-primary-btn h-11 sm:h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-sm font-bold text-white cursor-pointer inline-flex items-center gap-2 disabled:opacity-65">
+                  ${otpSending ? `${iconHtml("loader-2", "h-4 w-4 animate-spin")}<span>Sending 6-Digit OTP...</span>` : `<span>Save Details</span>`}
+                </button>
+              </div>`
+            : ""
+        }
+      </form>
+      ${
+        otpState
+          ? `<form id="kh-prof-email-otp-form" data-testid="profile-email-otp-panel" class="mt-5 pt-5 border-t border-white/10 space-y-4" novalidate>
+              <div data-testid="profile-email-otp-info" role="status" class="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-300 flex items-start gap-2.5">
+                <span class="shrink-0 mt-0.5">${iconHtml("mail-check", "h-4 w-4")}</span>
+                <span class="leading-relaxed">${esc(otpState.info || `A 6-digit OTP has been sent to ${otpState.email}. Enter it within 5 minutes to confirm and save.`)}</span>
+              </div>
+              <div>
+                <label for="kh-prof-email-otp-input" class="block text-xs font-semibold text-slate-300 mb-1.5">Enter 6-Digit OTP</label>
+                <input id="kh-prof-email-otp-input" data-testid="profile-email-otp-input" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required ${otpBusy ? "disabled" : ""} value="${esc(otpState.otpInput || "")}" placeholder="000000" class="w-full h-12 rounded-xl border border-white/15 bg-slate-950 px-3.5 font-mono text-lg font-bold tracking-[0.35em] text-center text-white outline-none focus:border-[#007BFF]" />
+              </div>
+              ${state.profileFormError ? `<p data-testid="profile-form-error" class="text-xs font-semibold text-rose-400">${esc(state.profileFormError)}</p>` : ""}
+              <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div class="flex items-center gap-3">
+                  <button type="button" id="kh-prof-otp-back-btn" data-testid="profile-otp-back-btn" ${otpBusy ? "disabled" : ""} class="kh-profile-cancel-btn h-10 px-3.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50">Edit Details</button>
+                  <button type="button" id="kh-prof-resend-otp-btn" data-testid="profile-otp-resend-btn" ${otpBusy ? "disabled" : ""} class="text-xs font-semibold text-amber-400 hover:text-amber-300 cursor-pointer disabled:opacity-50">Resend OTP</button>
+                </div>
+                <button type="submit" id="kh-prof-verify-otp-save-btn" data-testid="profile-verify-otp-save-btn" ${otpBusy ? "disabled" : ""} class="kh-profile-primary-btn h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-sm font-bold text-white cursor-pointer inline-flex items-center gap-2 disabled:opacity-65">
+                  ${otpBusy ? `${iconHtml("loader-2", "h-4 w-4 animate-spin")}<span>Verifying...</span>` : `<span>Verify OTP &amp; Save</span>`}
+                </button>
+              </div>
+            </form>`
+          : ""
+      }`;
   } else if (sub === "changeUsername") {
     subBody = `
       <form id="kh-prof-user-form" class="space-y-5" novalidate>

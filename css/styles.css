@@ -4967,4 +4967,55 @@ body[data-page="login"] .kh-pwa-guide-step {
   }
 }
 
+/* Profile Personal Details — Important Email ID Highlight (Light & Dark Modes) */
+.kh-app-shell[data-theme="light"] #kh-prof-personal-form .kh-prof-req-star {
+  color: #e11d48 !important;
+  font-weight: 800;
+}
+.kh-app-shell[data-theme="light"] #kh-prof-personal-form .kh-prof-imp-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+.kh-app-shell[data-theme="light"] #kh-prof-personal-form input#kh-prof-email-input.kh-prof-important-input,
+.kh-app-shell[data-theme="light"] #kh-prof-personal-form input#kh-prof-email-input.kh-prof-important-input[readonly] {
+  background-color: #fffbeb !important;
+  border: 1.5px solid #d97706 !important;
+  color: #0f172a !important;
+}
+.kh-app-shell[data-theme="light"] #kh-prof-personal-form input#kh-prof-email-input.kh-prof-important-input:focus {
+  border-color: #b45309 !important;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.2) !important;
+}
 
+.kh-app-shell[data-theme="dark"] #kh-prof-personal-form .kh-prof-req-star {
+  color: #fb7185 !important;
+  font-weight: 800;
+}
+.kh-app-shell[data-theme="dark"] #kh-prof-personal-form .kh-prof-imp-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fbbf24;
+}
+.kh-app-shell[data-theme="dark"] #kh-prof-personal-form input#kh-prof-email-input.kh-prof-important-input,
+.kh-app-shell[data-theme="dark"] #kh-prof-personal-form input#kh-prof-email-input.kh-prof-important-input[readonly] {
+  background-color: #0b1120 !important;
+  border: 1.5px solid #f59e0b !important;
+  color: #f8fafc !important;
+}
+.kh-app-shell[data-theme="dark"] #kh-prof-personal-form input#kh-prof-email-input.kh-prof-important-input:focus {
+  border-color: #fbbf24 !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.24) !important;
+}

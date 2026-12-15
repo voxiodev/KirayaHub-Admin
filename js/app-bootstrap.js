@@ -1439,6 +1439,42 @@ document.addEventListener("click", async (e) => {
       renderApp();
       return;
     }
+    if (target.closest("#kh-prof-otp-back-btn")) {
+      if (state.profileEmailOtp && state.profileEmailOtp.busy) return;
+      state.profileEmailOtp = null;
+      state.profileFormError = null;
+      renderApp();
+      document.getElementById("kh-prof-email-input")?.focus();
+      return;
+    }
+    if (target.closest("#kh-prof-resend-otp-btn")) {
+      const otpState = state.profileEmailOtp;
+      if (!otpState || otpState.busy) return;
+      otpState.busy = true;
+      state.profileFormError = null;
+      renderApp();
+      try {
+        const resendRes = await sendProfileEmailVerificationOtp(otpState.email, {
+          userId: state.session?.id || state.session?.userId || "",
+        });
+        if (!state.profileEmailOtp) return;
+        state.profileEmailOtp.busy = false;
+        if (!resendRes.ok) {
+          state.profileFormError = resendRes.error;
+        } else {
+          state.profileEmailOtp.otpInput = "";
+          state.profileEmailOtp.expiresAt = resendRes.expiresAt;
+          state.profileEmailOtp.info = `A new 6-digit OTP has been sent to ${resendRes.email}. Enter it within 5 minutes to confirm and save.`;
+          showToast(`6-digit OTP resent to ${resendRes.email}.`);
+        }
+      } catch {
+        if (state.profileEmailOtp) state.profileEmailOtp.busy = false;
+        state.profileFormError = "Unable to resend OTP right now. Please try again.";
+      }
+      renderApp();
+      document.getElementById("kh-prof-email-otp-input")?.focus();
+      return;
+    }
     const themeBtn = target.closest("[data-theme-option]");
     if (themeBtn) { handleChangeTheme(themeBtn.getAttribute("data-theme-option")); return; }
     const rfBtn = target.closest("[data-reg-role]");
@@ -2203,6 +2239,22 @@ document.addEventListener("input", (e) => {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return;
   if (el instanceof HTMLInputElement && el.hasAttribute("data-kh-phone-input")) applyIndianPhoneMaskToInput(el);
   if (el.id === "kh-cu-uniqueid") { if (typeof applyCreateUserUniqueIdLookup === "function") applyCreateUserUniqueIdLookup(el.value); return; }
+  if (el.id === "kh-prof-name-input" || el.id === "kh-prof-email-input" || el.id === "kh-prof-mobile-input") {
+    state.profilePersonalDraft = {
+      name: String(document.getElementById("kh-prof-name-input")?.value ?? state.profilePersonalDraft?.name ?? ""),
+      email: String(document.getElementById("kh-prof-email-input")?.value ?? state.profilePersonalDraft?.email ?? ""),
+      mobile: String(document.getElementById("kh-prof-mobile-input")?.value ?? state.profilePersonalDraft?.mobile ?? ""),
+    };
+    state.profileFormError = null;
+    return;
+  }
+  if (el.id === "kh-prof-email-otp-input") {
+    const digitsOnly = String(el.value || "").replace(/\D/g, "").slice(0, 6);
+    if (el.value !== digitsOnly) el.value = digitsOnly;
+    if (state.profileEmailOtp) state.profileEmailOtp.otpInput = digitsOnly;
+    state.profileFormError = null;
+    return;
+  }
   if (el.id === "kh-ap-notif-title") { state.adminPanel.notifDraft.title = el.value; return; }
   if (el.id === "kh-ap-notif-msg") { state.adminPanel.notifDraft.message = el.value; return; }
   if (el.id === "kh-ap-rem-title") { state.adminPanel.reminderDraft.title = el.value; return; }
@@ -3521,6 +3573,7 @@ return;
 }
 // Admin Profile inline forms
 if (form.id === "kh-prof-personal-form" || form.id === "kh-prof-name-form") {
+if (state.profileEmailOtpSending) return;
 const name = (document.getElementById("kh-prof-name-input")?.value || "").trim();
 const usernameEl = document.getElementById("kh-prof-personal-username-input");
 const email = (document.getElementById("kh-prof-email-input")?.value || "").trim().toLowerCase();
@@ -3538,15 +3591,26 @@ state.profileFormError = validation.error;
 renderApp();
 return;
 }
-const submitBtn = form.querySelector('button[type="submit"]');
-if (submitBtn) submitBtn.disabled = true;
-try {
 const payload = {
 name: validation.cleaned.name,
 email: validation.cleaned.email,
 ...(usernameEl ? { username: validation.cleaned.username } : {}),
 ...(mobileEl ? { mobile: validation.cleaned.mobile } : {}),
 };
+const currentSavedEmail =
+  typeof resolveCurrentSavedProfileEmail === "function"
+    ? resolveCurrentSavedProfileEmail(state.session, state.users)
+    : String(state.session?.email || "").trim().toLowerCase();
+const emailChanged =
+  typeof shouldRequireEmailOtpForPersonalDetails === "function"
+    ? shouldRequireEmailOtpForPersonalDetails(currentSavedEmail, validation.cleaned.email)
+    : currentSavedEmail !== validation.cleaned.email;
+
+if (!emailChanged) {
+const submitBtn = form.querySelector('button[type="submit"]');
+if (submitBtn) submitBtn.disabled = true;
+state.profileFormError = null;
+try {
 const res = await handleUpdateAdminProfile(payload);
 if (!res.ok) {
 state.profilePersonalDraft = validation.draft;
@@ -3554,10 +3618,87 @@ state.profileFormError = res.error;
 renderApp();
 return;
 }
+state.profileEmailOtp = null;
 if (typeof applyProfileBackNavigation === "function") applyProfileBackNavigation(state);
 renderApp();
 } finally {
 if (submitBtn) submitBtn.disabled = false;
+}
+return;
+}
+
+state.profilePersonalDraft = validation.draft;
+state.profileFormError = null;
+state.profileEmailOtpSending = true;
+renderApp();
+try {
+const otpRes = await sendProfileEmailVerificationOtp(validation.cleaned.email, {
+  userId: state.session?.id || state.session?.userId || "",
+});
+state.profileEmailOtpSending = false;
+if (!otpRes.ok) {
+state.profileFormError = otpRes.error;
+renderApp();
+return;
+}
+state.profileEmailOtp = {
+  email: otpRes.email,
+  pendingPayload: payload,
+  otpInput: "",
+  info: otpRes.message,
+  busy: false,
+  expiresAt: otpRes.expiresAt,
+};
+showToast(`6-digit OTP sent to ${otpRes.email}.`);
+renderApp();
+document.getElementById("kh-prof-email-otp-input")?.focus();
+} catch {
+state.profileEmailOtpSending = false;
+state.profileFormError = "Unable to send 6-digit OTP right now. Please try again.";
+renderApp();
+}
+return;
+}
+if (form.id === "kh-prof-email-otp-form") {
+const otpState = state.profileEmailOtp;
+if (!otpState || otpState.busy) return;
+const enteredOtp = String(document.getElementById("kh-prof-email-otp-input")?.value || otpState.otpInput || "")
+  .replace(/\D/g, "")
+  .slice(0, 6);
+otpState.otpInput = enteredOtp;
+if (enteredOtp.length !== 6) {
+state.profileFormError = "Please enter the 6-digit OTP sent to your Email ID.";
+renderApp();
+document.getElementById("kh-prof-email-otp-input")?.focus();
+return;
+}
+otpState.busy = true;
+state.profileFormError = null;
+renderApp();
+try {
+const verRes = await verifyProfileEmailVerificationOtp(otpState.email, enteredOtp);
+if (!verRes.ok) {
+if (state.profileEmailOtp) state.profileEmailOtp.busy = false;
+state.profileFormError = verRes.error;
+renderApp();
+document.getElementById("kh-prof-email-otp-input")?.focus();
+return;
+}
+const saveRes = await handleUpdateAdminProfile(otpState.pendingPayload);
+if (!saveRes.ok) {
+if (state.profileEmailOtp) state.profileEmailOtp.busy = false;
+state.profileFormError = saveRes.error;
+renderApp();
+return;
+}
+state.profileEmailOtp = null;
+if (typeof applyProfileBackNavigation === "function") applyProfileBackNavigation(state);
+showToast("Email verified and personal details saved.");
+renderApp();
+} catch {
+if (state.profileEmailOtp) state.profileEmailOtp.busy = false;
+state.profileFormError = "Unable to verify OTP right now. Please try again.";
+renderApp();
 }
 return;
 }
