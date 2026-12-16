@@ -127,6 +127,69 @@ function validatePersonalDetailsInput(raw = {}) {
   };
 }
 
+function evaluateChangePasswordInput(rawPass1, rawPass2) {
+  const pass1 = String(rawPass1 ?? "");
+  const pass2 = String(rawPass2 ?? "");
+  const lengthValid = pass1.length >= 6 && pass1.length <= 20;
+  const matchValid = pass1.length > 0 && pass2.length > 0 && pass1 === pass2;
+  const shouldShowLengthError =
+    (pass1.length > 0 && !lengthValid) || (pass1.length === 0 && pass2.length > 0);
+  const lengthError = shouldShowLengthError
+    ? "Password must be between 6 and 20 characters."
+    : "";
+  const matchError = pass2.length > 0 && pass1 !== pass2 ? "Passwords do not match." : "";
+  return {
+    pass1,
+    pass2,
+    lengthValid,
+    matchValid,
+    canSave: lengthValid && matchValid,
+    lengthError,
+    matchError,
+  };
+}
+
+function syncChangePasswordFormState() {
+  const pass1El = document.getElementById("kh-prof-pass1");
+  const pass2El = document.getElementById("kh-prof-pass2");
+  if (!pass1El || !pass2El) return null;
+  if (pass1El.value.length > 20) pass1El.value = pass1El.value.slice(0, 20);
+  if (pass2El.value.length > 20) pass2El.value = pass2El.value.slice(0, 20);
+  const res = evaluateChangePasswordInput(pass1El.value, pass2El.value);
+  const countEl = document.getElementById("kh-prof-pass-count");
+  if (countEl) countEl.textContent = `${res.pass1.length}/20`;
+  const lenErrEl = document.getElementById("kh-prof-pass-length-err");
+  if (lenErrEl) {
+    lenErrEl.textContent = res.lengthError;
+    lenErrEl.classList.toggle("hidden", !res.lengthError);
+  }
+  const matchErrEl = document.getElementById("kh-prof-pass-match-err");
+  if (matchErrEl) {
+    matchErrEl.textContent = res.matchError;
+    matchErrEl.classList.toggle("hidden", !res.matchError);
+  }
+  const submitBtn = document.getElementById("kh-prof-pass-submit-btn");
+  if (submitBtn) submitBtn.disabled = !res.canSave;
+  return res;
+}
+
+function toggleChangePasswordVisibility(targetInputId, toggleBtn) {
+  const inputEl = document.getElementById(String(targetInputId || ""));
+  if (!inputEl) return false;
+  const nextShow = inputEl.type === "password";
+  inputEl.type = nextShow ? "text" : "password";
+  const btn =
+    toggleBtn ||
+    document.querySelector(`[data-toggle-pass-vis="${String(targetInputId || "")}"]`);
+  if (btn) {
+    btn.setAttribute("aria-pressed", nextShow ? "true" : "false");
+    btn.setAttribute("aria-label", nextShow ? "Hide password" : "Show password");
+    btn.innerHTML = iconHtml(nextShow ? "eye-off" : "eye", "h-4 w-4");
+  }
+  if (typeof refreshIcons === "function") refreshIcons();
+  return nextShow;
+}
+
 function resolveCurrentSavedProfileEmail(session, users = []) {
   const list = Array.isArray(users) ? users : [];
   const adminAccount =
@@ -975,18 +1038,35 @@ function renderInlineProfileSection() {
       <form id="kh-prof-pass-form" class="space-y-5" novalidate>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label for="kh-prof-pass1" class="block text-xs font-semibold text-slate-300 mb-1.5">New Password</label>
-            <input id="kh-prof-pass1" data-testid="profile-pass1-input" type="password" required placeholder="Enter new password" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 px-3.5 text-sm text-white outline-none focus:border-[#007BFF]" />
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <label for="kh-prof-pass1" class="block text-xs font-semibold text-slate-300">New Password</label>
+              <span id="kh-prof-pass-count" class="text-[11px] font-mono text-slate-400">0/20</span>
+            </div>
+            <div class="relative">
+              <input id="kh-prof-pass1" data-testid="profile-pass1-input" type="password" minlength="6" maxlength="20" required autocomplete="new-password" placeholder="6–20 characters" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 pl-3.5 pr-11 text-sm text-white outline-none focus:border-[#007BFF]" />
+              <button type="button" id="kh-prof-pass1-eye" data-toggle-pass-vis="kh-prof-pass1" data-testid="profile-pass1-eye-btn" aria-label="Show password" aria-pressed="false" class="kh-prof-pass-eye-btn absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition cursor-pointer">
+                ${iconHtml("eye", "h-4 w-4")}
+              </button>
+            </div>
+            <p class="mt-1 text-[11px] text-slate-400">Must be between 6 and 20 characters.</p>
+            <p id="kh-prof-pass-length-err" data-testid="profile-pass-length-error" class="hidden mt-1 text-xs font-semibold text-rose-400" role="alert"></p>
           </div>
           <div>
             <label for="kh-prof-pass2" class="block text-xs font-semibold text-slate-300 mb-1.5">Confirm New Password</label>
-            <input id="kh-prof-pass2" data-testid="profile-pass2-input" type="password" required placeholder="Re-enter new password" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 px-3.5 text-sm text-white outline-none focus:border-[#007BFF]" />
+            <div class="relative">
+              <input id="kh-prof-pass2" data-testid="profile-pass2-input" type="password" minlength="6" maxlength="20" required autocomplete="new-password" placeholder="Re-enter new password" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 pl-3.5 pr-11 text-sm text-white outline-none focus:border-[#007BFF]" />
+              <button type="button" id="kh-prof-pass2-eye" data-toggle-pass-vis="kh-prof-pass2" data-testid="profile-pass2-eye-btn" aria-label="Show password" aria-pressed="false" class="kh-prof-pass-eye-btn absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition cursor-pointer">
+                ${iconHtml("eye", "h-4 w-4")}
+              </button>
+            </div>
+            <p id="kh-prof-pass-match-err" data-testid="profile-pass-match-error" class="hidden mt-1.5 text-xs font-semibold text-rose-400" role="alert"></p>
           </div>
         </div>
+        <p id="kh-prof-pass-success-msg" data-testid="profile-pass-success-msg" class="hidden rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3.5 py-2.5 text-xs font-semibold text-emerald-300" role="status"></p>
         ${state.profileFormError ? `<p data-testid="profile-form-error" class="text-xs font-semibold text-rose-400">${esc(state.profileFormError)}</p>` : ""}
         <div class="pt-4 border-t border-white/10 flex items-center justify-end gap-3">
           <button type="button" data-profile-back="true" data-testid="profile-subpage-cancel-btn" class="kh-profile-cancel-btn h-11 sm:h-10 px-4 rounded-xl text-sm font-semibold cursor-pointer">Cancel</button>
-          <button type="submit" data-testid="profile-save-password-btn" class="kh-profile-primary-btn h-11 sm:h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-sm font-bold text-white cursor-pointer">Save Password</button>
+          <button type="submit" id="kh-prof-pass-submit-btn" data-testid="profile-save-password-btn" disabled class="kh-profile-primary-btn h-11 sm:h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-sm font-bold text-white cursor-pointer inline-flex items-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed">Save Password</button>
         </div>
       </form>`;
   } else if (sub === "changeTheme") {
@@ -1133,7 +1213,7 @@ function renderEditUserModal() {
             </div>
             <div>
               <label for="kh-eu-email" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Email</label>
-              <input id="kh-eu-email" data-testid="edit-user-email" type="email" value="${esc(eu.email || "")}" placeholder="user@example.com" class="w-full h-10 rounded-xl border px-3 text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
+              <input id="kh-eu-email" data-testid="edit-user-email" type="email" readonly aria-readonly="true" value="${esc(eu.email || "")}" placeholder="user@example.com" class="w-full h-10 rounded-xl border px-3 text-sm outline-none cursor-not-allowed ${isLight ? "border-slate-300 bg-slate-100 text-slate-600" : "border-white/20 bg-slate-950/70 text-slate-400"}" />
             </div>
           </div>
           ${

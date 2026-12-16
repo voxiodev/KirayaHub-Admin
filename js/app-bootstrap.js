@@ -356,7 +356,8 @@ async function handleChangeTheme(theme) {
   if (state.session) await saveFirebaseUserTheme(state.session.id, state.session.username, theme);
 }
 
-async function handleUpdateAdminProfile(updates) {
+async function handleUpdateAdminProfile(updates, options = {}) {
+  const { silentToast = false, skipRender = false } = options || {};
   if (!state.session) return { ok: false, error: "No active session." };
   const userRecord =
     state.users.find((u) => u.id === state.session.id) ||
@@ -407,8 +408,8 @@ async function handleUpdateAdminProfile(updates) {
       () => triggerSessionConflictLockout(state.session?.username)
     );
   }
-  showToast("Admin profile updated in Firebase.");
-  renderApp();
+  if (!silentToast) showToast("Admin profile updated in Firebase.");
+  if (!skipRender) renderApp();
   return { ok: true };
 }
 
@@ -1620,6 +1621,14 @@ document.addEventListener("click", async (e) => {
       renderApp();
       return;
     }
+    const passEyeBtn = target.closest("[data-toggle-pass-vis]");
+    if (passEyeBtn) {
+      const targetId = passEyeBtn.getAttribute("data-toggle-pass-vis") || "";
+      if (typeof toggleChangePasswordVisibility === "function") {
+        toggleChangePasswordVisibility(targetId, passEyeBtn);
+      }
+      return;
+    }
     if (target.closest("#kh-prof-otp-back-btn")) {
       if (state.profileEmailOtp && state.profileEmailOtp.busy) return;
       state.profileEmailOtp = null;
@@ -2455,7 +2464,7 @@ document.addEventListener("click", async (e) => {
     else if (action === "edit-perm-select-all" && state.editingUser) { const allOn = {}; for (const m of SITE4_PERMISSION_MODULES) allOn[m.key] = true; state.editingUser = { ...state.editingUser, permissions: allOn }; renderApp(); }
     else if (action === "edit-perm-clear-all" && state.editingUser) { const allOff = {}; for (const m of SITE4_PERMISSION_MODULES) allOff[m.key] = false; state.editingUser = { ...state.editingUser, permissions: allOff }; renderApp(); }
     else if (action === "save-edit-user" && state.editingUser) {
-      const userId = String(state.editingUser.userId || "").trim(), name = String(document.getElementById("kh-eu-name")?.value || state.editingUser.name || "").trim(), username = String(document.getElementById("kh-eu-username")?.value || state.editingUser.username || "").trim().toLowerCase(), email = String(document.getElementById("kh-eu-email")?.value ?? state.editingUser.email ?? "").trim(), role = String(document.getElementById("kh-eu-role")?.value || state.editingUser.role || "renter").trim().toLowerCase();
+      const userId = String(state.editingUser.userId || "").trim(), name = String(document.getElementById("kh-eu-name")?.value || state.editingUser.name || "").trim(), username = String(document.getElementById("kh-eu-username")?.value || state.editingUser.username || "").trim().toLowerCase(), email = String(state.editingUser.email ?? "").trim(), role = String(document.getElementById("kh-eu-role")?.value || state.editingUser.role || "renter").trim().toLowerCase();
       if (!name || !username) { showToast("Name and Username are required."); return; }
       const id = state.editingUser.id, updates = { userId, name, username, email, role };
       if (role === "viewer" || role === "manager") {
@@ -2594,6 +2603,11 @@ document.addEventListener("input", (e) => {
     if (el.value !== digitsOnly) el.value = digitsOnly;
     if (state.profileEmailOtp) state.profileEmailOtp.otpInput = digitsOnly;
     state.profileFormError = null;
+    return;
+  }
+  if (el.id === "kh-prof-pass1" || el.id === "kh-prof-pass2") {
+    state.profileFormError = null;
+    if (typeof syncChangePasswordFormState === "function") syncChangePasswordFormState();
     return;
   }
   if (el.id === "kh-ap-notif-title") { state.adminPanel.notifDraft.title = el.value; return; }
@@ -2991,7 +3005,7 @@ document.addEventListener("change", async (e) => {
   }
   if (el.id === "kh-eu-role" && state.editingUser) {
     const nextRole = el.value || "renter";
-    state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value || state.editingUser.name, username: document.getElementById("kh-eu-username")?.value || state.editingUser.username, email: document.getElementById("kh-eu-email")?.value ?? state.editingUser.email, role: nextRole, permissions: (nextRole === "viewer" || nextRole === "manager") ? normalizeRolePermissions(nextRole, state.editingUser.permissions, state.editingUser.allowedModules) : undefined };
+    state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value || state.editingUser.name, username: document.getElementById("kh-eu-username")?.value || state.editingUser.username, email: state.editingUser.email, role: nextRole, permissions: (nextRole === "viewer" || nextRole === "manager") ? normalizeRolePermissions(nextRole, state.editingUser.permissions, state.editingUser.allowedModules) : undefined };
     renderApp(); return;
   }
   const permModKey = el.getAttribute("data-perm-module");
@@ -4256,19 +4270,79 @@ if (submitBtn) submitBtn.disabled = false;
 return;
 }
 if (form.id === "kh-prof-pass-form") {
-const p1 = document.getElementById("kh-prof-pass1")?.value || "";
-const p2 = document.getElementById("kh-prof-pass2")?.value || "";
-if (p1.length < 4) { state.profileFormError = "Password must be at least 4 characters."; renderApp(); return; }
-if (p1 !== p2) { state.profileFormError = "Passwords do not match."; renderApp(); return; }
+const p1El = document.getElementById("kh-prof-pass1");
+const p2El = document.getElementById("kh-prof-pass2");
+const p1 = String(p1El?.value ?? "");
+const p2 = String(p2El?.value ?? "");
+const check = typeof evaluateChangePasswordInput === "function"
+  ? evaluateChangePasswordInput(p1, p2)
+  : {
+      lengthValid: p1.length >= 6 && p1.length <= 20,
+      matchValid: p1.length > 0 && p1 === p2,
+      canSave: p1.length >= 6 && p1.length <= 20 && p1 === p2,
+      lengthError: p1.length < 6 || p1.length > 20 ? "Password must be between 6 and 20 characters." : "",
+      matchError: p1 !== p2 ? "Passwords do not match." : "",
+    };
+if (!check.canSave) {
+  if (typeof syncChangePasswordFormState === "function") syncChangePasswordFormState();
+  state.profileFormError = check.lengthError || check.matchError || "Please enter a valid matching password.";
+  return;
+}
 const submitBtn = form.querySelector('button[type="submit"]');
-if (submitBtn) submitBtn.disabled = true;
+const cancelBtn = form.querySelector('[data-profile-back="true"]');
+const successEl = document.getElementById("kh-prof-pass-success-msg");
+if (submitBtn) {
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Updating...";
+}
+let loggingOut = false;
 try {
-const res = await handleUpdateAdminProfile({ password: p1 });
-if (!res.ok) { state.profileFormError = res.error; renderApp(); return; }
-if (typeof applyProfileBackNavigation === "function") applyProfileBackNavigation(state);
-renderApp();
+  const res = await handleUpdateAdminProfile({ password: p1 }, { silentToast: true, skipRender: true });
+  if (!res.ok) {
+    state.profileFormError = res.error;
+    renderApp();
+    return;
+  }
+  loggingOut = true;
+  const logoutMsg = "Password updated successfully. Logging out...";
+  if (p1El) p1El.disabled = true;
+  if (p2El) p2El.disabled = true;
+  if (cancelBtn) cancelBtn.disabled = true;
+  if (submitBtn) submitBtn.textContent = "Logging out...";
+  if (successEl) {
+    successEl.textContent = logoutMsg;
+    successEl.classList.remove("hidden");
+  }
+  showToast(logoutMsg);
+  const current = state.session;
+  stopSessionMonitors();
+  await Promise.all([
+    new Promise((resolve) => setTimeout(resolve, 700)),
+    Promise.race([
+      Promise.allSettled([
+        current ? khSingleDeviceSession.clearRemoteActiveSessionIfOwner(current.username, current.sessionToken) : Promise.resolve(),
+        signOutFirebaseAuth(),
+      ]),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]),
+  ]);
+  state.session = null;
+  state.sessionConflict = null;
+  khSingleDeviceSession.cleanupLocalOnly();
+  wipeAllBrowserSessionAndCache();
+  try {
+    window.sessionStorage.setItem(
+      STORAGE_KEYS.FLASH_TOAST,
+      "Password updated successfully. Please sign in with your new password."
+    );
+  } catch {}
+  window.location.replace(PAGE_ROUTES.login);
 } finally {
-if (submitBtn) submitBtn.disabled = false;
+  if (!loggingOut && submitBtn) {
+    submitBtn.textContent = "Save Password";
+    if (typeof syncChangePasswordFormState === "function") syncChangePasswordFormState();
+    else submitBtn.disabled = false;
+  }
 }
 return;
 }

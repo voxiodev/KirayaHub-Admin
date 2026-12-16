@@ -697,20 +697,20 @@ async function updateFirebaseUser(id, updates) {
     payload.blocked = Boolean(payload.isBlocked);
     payload.status = payload.isBlocked ? "blocked" : "active";
   }
-  for (const colName of [
-    FIREBASE_COLLECTIONS.PRIMARY_USERS,
-    FIREBASE_COLLECTIONS.FALLBACK_USERS,
-  ]) {
-    try {
-      await withFastFirestoreTimeout(
+  await Promise.allSettled(
+    [
+      FIREBASE_COLLECTIONS.PRIMARY_USERS,
+      FIREBASE_COLLECTIONS.FALLBACK_USERS,
+    ].map((colName) =>
+      withFastFirestoreTimeout(
         updateDoc(doc(db, colName, id), {
           ...payload,
           updatedAt: serverTimestamp(),
         }),
         1200
-      );
-    } catch {}
-  }
+      )
+    )
+  );
 }
 
 async function lookupFirebaseUsersByUniqueId(rawUniqueId) {

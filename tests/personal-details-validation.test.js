@@ -274,4 +274,179 @@ test("shouldRequireEmailOtpForPersonalDetails skips OTP when email is unchanged 
   assert.equal(shouldRequireEmailOtpForPersonalDetails("", "owner@gmail.com"), true);
 });
 
+test("Edit User ID modal renders Email (#kh-eu-email) as strictly read-only and preserves stored email on save", () => {
+  const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
+  const bootstrapCode = fs.readFileSync(path.join(__dirname, "..", "js", "app-bootstrap.js"), "utf8");
+  const ctx = vm.createContext({
+    window: {},
+    document: { getElementById: () => null },
+    state: {
+      activeTheme: "dark",
+      editingUser: {
+        id: "u_renter_1",
+        userId: "USR-002",
+        name: "Rohan Das",
+        username: "rohan",
+        email: "rohan@example.com",
+        role: "renter",
+      },
+    },
+    resolveEffectiveTheme: () => "dark",
+    getResolvedTheme: () => "dark",
+    esc: (v) =>
+      String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;"),
+    iconHtml: (name, cls) => `<svg data-icon="${name}" class="${cls || ""}"></svg>`,
+    getWorkspaceProps: () => [],
+    getWorkspaceFlats: () => [],
+    SITE4_PERMISSION_MODULES: [],
+    console,
+  });
+  vm.runInContext(code, ctx);
+  const modalHtml = ctx.renderEditUserModal();
+  assert.match(modalHtml, /<input id="kh-eu-email"[^>]*\breadonly\b[^>]*aria-readonly="true"/);
+  assert.match(modalHtml, /<input id="kh-eu-email"[^>]*cursor-not-allowed/);
+  assert.doesNotMatch(bootstrapCode, /document\.getElementById\("kh-eu-email"\)\?\.value/);
+});
+
+test("evaluateChangePasswordInput enforces 6-20 character length and exact match validation", () => {
+  const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
+  const ctx = vm.createContext({
+    window: {},
+    document: { getElementById: () => null },
+    state: {},
+    esc: (v) => String(v ?? ""),
+    iconHtml: () => "",
+    getWorkspaceProps: () => [],
+    getWorkspaceFlats: () => [],
+    console,
+  });
+  vm.runInContext(code, ctx);
+  const { evaluateChangePasswordInput } = ctx;
+
+  // Empty fields -> disabled, no premature red errors
+  const empty = evaluateChangePasswordInput("", "");
+  assert.equal(empty.canSave, false);
+  assert.equal(empty.lengthError, "");
+  assert.equal(empty.matchError, "");
+
+  // Too short (under 6 chars)
+  const shortOnly = evaluateChangePasswordInput("abc12", "");
+  assert.equal(shortOnly.lengthValid, false);
+  assert.equal(shortOnly.canSave, false);
+  assert.match(shortOnly.lengthError, /between 6 and 20 characters/i);
+  assert.equal(shortOnly.matchError, "");
+
+  // Over 20 chars -> rejected
+  const tooLong = evaluateChangePasswordInput("a".repeat(21), "a".repeat(21));
+  assert.equal(tooLong.lengthValid, false);
+  assert.equal(tooLong.canSave, false);
+  assert.match(tooLong.lengthError, /between 6 and 20 characters/i);
+
+  // Valid length (6..20) but mismatched confirm password
+  const mismatch = evaluateChangePasswordInput("secret1", "secret2");
+  assert.equal(mismatch.lengthValid, true);
+  assert.equal(mismatch.matchValid, false);
+  assert.equal(mismatch.canSave, false);
+  assert.equal(mismatch.lengthError, "");
+  assert.match(mismatch.matchError, /Passwords do not match/i);
+
+  // Boundary 6 chars matching -> enabled
+  const minValid = evaluateChangePasswordInput("123456", "123456");
+  assert.equal(minValid.lengthValid, true);
+  assert.equal(minValid.matchValid, true);
+  assert.equal(minValid.canSave, true);
+  assert.equal(minValid.lengthError, "");
+  assert.equal(minValid.matchError, "");
+
+  // Boundary 20 chars matching -> enabled
+  const p20 = "abcdefghij1234567890";
+  const maxValid = evaluateChangePasswordInput(p20, p20);
+  assert.equal(maxValid.lengthValid, true);
+  assert.equal(maxValid.matchValid, true);
+  assert.equal(maxValid.canSave, true);
+});
+
+test("Change Password form enforces maxlength=20, starts with disabled Save button, and triggers auto-logout on update", () => {
+  const { renderInlineProfileSection } = loadProfileHelpers({
+    session: { id: "u1", username: "owner", name: "Owner", role: "admin" },
+    users: [],
+    profileSubPage: "changePassword",
+    profileFormError: null,
+  });
+  const html = renderInlineProfileSection();
+  assert.match(html, /id="kh-prof-pass1"[^>]*maxlength="20"/);
+  assert.match(html, /id="kh-prof-pass2"[^>]*maxlength="20"/);
+  assert.match(html, /id="kh-prof-pass-length-err"/);
+  assert.match(html, /id="kh-prof-pass-match-err"/);
+  assert.match(html, /id="kh-prof-pass-submit-btn"[^>]*\bdisabled\b/);
+
+  const bootstrapCode = fs.readFileSync(path.join(__dirname, "..", "js", "app-bootstrap.js"), "utf8");
+  assert.match(bootstrapCode, /Password updated successfully\. Logging out\.\.\./);
+  assert.match(bootstrapCode, /kh-prof-pass-form[\s\S]*clearRemoteActiveSessionIfOwner[\s\S]*wipeAllBrowserSessionAndCache[\s\S]*window\.location\.replace\(PAGE_ROUTES\.login\)/);
+});
+
+test("Change Password fields render eye toggle buttons and toggle between password and text", () => {
+  const { renderInlineProfileSection } = loadProfileHelpers({
+    session: { id: "u1", username: "owner", name: "Owner", role: "admin" },
+    users: [],
+    profileSubPage: "changePassword",
+    profileFormError: null,
+  });
+  const html = renderInlineProfileSection();
+  assert.match(html, /id="kh-prof-pass1-eye"[^>]*data-toggle-pass-vis="kh-prof-pass1"/);
+  assert.match(html, /id="kh-prof-pass2-eye"[^>]*data-toggle-pass-vis="kh-prof-pass2"/);
+
+  const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
+  const makeEl = (initialType) => {
+    const attrs = { "aria-pressed": "false", "aria-label": "Show password" };
+    return {
+      type: initialType,
+      innerHTML: "",
+      setAttribute(k, v) { attrs[k] = v; },
+      getAttribute(k) { return attrs[k]; },
+    };
+  };
+  const pass1 = makeEl("password");
+  const btn1 = makeEl("");
+  const pass2 = makeEl("password");
+  const btn2 = makeEl("");
+  const els = { "kh-prof-pass1": pass1, "kh-prof-pass2": pass2 };
+  let iconCalls = 0;
+  const ctx = vm.createContext({
+    window: {},
+    document: { getElementById: (id) => els[id] || null, querySelector: () => null },
+    state: {},
+    esc: (v) => String(v ?? ""),
+    iconHtml: (name) => `<svg data-icon="${name}"></svg>`,
+    refreshIcons: () => { iconCalls += 1; },
+    getWorkspaceProps: () => [],
+    getWorkspaceFlats: () => [],
+    console,
+  });
+  vm.runInContext(code, ctx);
+
+  assert.equal(ctx.toggleChangePasswordVisibility("kh-prof-pass1", btn1), true);
+  assert.equal(pass1.type, "text");
+  assert.equal(btn1.getAttribute("aria-pressed"), "true");
+  assert.equal(btn1.getAttribute("aria-label"), "Hide password");
+  assert.match(btn1.innerHTML, /data-icon="eye-off"/);
+
+  assert.equal(ctx.toggleChangePasswordVisibility("kh-prof-pass1", btn1), false);
+  assert.equal(pass1.type, "password");
+  assert.equal(btn1.getAttribute("aria-pressed"), "false");
+  assert.equal(btn1.getAttribute("aria-label"), "Show password");
+  assert.match(btn1.innerHTML, /data-icon="eye"/);
+  assert.equal(pass2.type, "password");
+  assert.equal(iconCalls, 2);
+
+  assert.equal(ctx.toggleChangePasswordVisibility("kh-prof-pass2", btn2), true);
+  assert.equal(pass2.type, "text");
+  assert.match(btn2.innerHTML, /data-icon="eye-off"/);
+});
+
+
 

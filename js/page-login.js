@@ -832,6 +832,16 @@ async function bootstrapLogin() {
   }
   renderApp();
 
+  if (!state.pendingBootSession) {
+    try {
+      const flashToast = window.sessionStorage.getItem(STORAGE_KEYS.FLASH_TOAST);
+      if (flashToast) {
+        window.sessionStorage.removeItem(STORAGE_KEYS.FLASH_TOAST);
+        showLoginToast(flashToast);
+      }
+    } catch {}
+  }
+
   if (state.pendingBootSession) {
     const bootSess = state.pendingBootSession;
     await configureFirebaseSessionPersistence(Boolean(bootSess.rememberSession));

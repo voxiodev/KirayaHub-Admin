@@ -1504,9 +1504,25 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 .kh-app-shell[data-theme="light"] .kh-profile-primary-btn:hover {
   background-color: #1d4ed8 !important;
 }
+.kh-profile-primary-btn:disabled,
+.kh-profile-primary-btn:disabled:hover,
+.kh-app-shell[data-theme="light"] .kh-profile-primary-btn:disabled,
+.kh-app-shell[data-theme="light"] .kh-profile-primary-btn:disabled:hover {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+  background-color: #2563eb !important;
+  box-shadow: none !important;
+}
 .kh-profile-primary-btn *,
 .kh-app-shell[data-theme="light"] .kh-profile-primary-btn * {
   color: #ffffff !important;
+}
+.kh-app-shell[data-theme="light"] .kh-prof-pass-eye-btn {
+  color: #64748b !important;
+}
+.kh-app-shell[data-theme="light"] .kh-prof-pass-eye-btn:hover {
+  color: #0f172a !important;
+  background-color: #f1f5f9 !important;
 }
 .kh-profile-submit-indigo,
 .kh-app-shell[data-theme="light"] .kh-profile-submit-indigo {
