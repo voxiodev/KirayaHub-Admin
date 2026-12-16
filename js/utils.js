@@ -3716,6 +3716,7 @@ function buildGlobalSearchDirectory(params) {
     const flatLabel = /^flat\b/i.test(cleanFlat) ? cleanFlat : `Flat ${cleanFlat}`;
     return {
       ...raw,
+      leaveReason: normalizeLeaveReason(raw.leaveReason),
       propertyAndFlatLabel: `${cleanProp} - ${flatLabel}`,
       statusLabel: isActive ? "Active" : raw.status === "Shifted" ? "Shifted" : "Left",
       joinDateFormatted: formatSearchDateDDMMYYYY(raw.joinDate) || "—",
@@ -3762,6 +3763,7 @@ function buildGlobalSearchDirectory(params) {
         uniqueId: String(flat.uniqueId || histMatch?.uniqueId || rId),
         renterName: cleanName,
         status: "Active",
+        leaveReason: normalizeLeaveReason(flat.leaveReason || histMatch?.leaveReason || ""),
         shiftText: String(flat.shiftText || histMatch?.shiftText || "").trim(),
         openingDue: Number(flat.openingDue ?? flat.carriedForwardDue ?? histMatch?.openingDue ?? histMatch?.carriedForwardDue) || 0,
         openingAdvance: Number(flat.openingAdvance ?? flat.carriedForwardAdvance ?? histMatch?.openingAdvance ?? histMatch?.carriedForwardAdvance) || 0,
@@ -3836,6 +3838,7 @@ function buildGlobalSearchDirectory(params) {
         uniqueId: hUid || h.renterId || "",
         renterName: String(h.renterName || "").trim(),
         status: normalizedHistStatus,
+        leaveReason: normalizeLeaveReason(h.leaveReason || ""),
         shiftText: normalizedHistStatus === "Left" ? "" : String(h.shiftText || "").trim(),
         openingDue: normalizedHistStatus === "Active" ? Number(h.openingDue ?? h.carriedForwardDue) || 0 : 0,
         openingAdvance: normalizedHistStatus === "Active" ? Number(h.openingAdvance ?? h.carriedForwardAdvance) || 0 : 0,
@@ -7598,6 +7601,7 @@ function updateRenterLeaveReasonInWorkspace({ workspace, record, leaveReason }) 
     const fUidUpper = resolveRenterRecordUniqueId(f).toUpperCase();
     const matchesFlatOccupant =
       isLiveSynthetic ||
+      rec.sourceType === "active_flat" ||
       (targetUidUpper && fUidUpper === targetUidUpper) ||
       (!targetUidUpper && rec.status === "Active");
     if (!matchesFlatOccupant) return f;

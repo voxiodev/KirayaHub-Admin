@@ -439,6 +439,12 @@ function renderGlobalSearchProfileModal() {
   const isActive = prof.status === "Active";
   const badgeCls = isActive ? "kh-gs-badge-active" : "kh-gs-badge-left";
   const balTextColor = prof.balance > 0 ? "text-rose-700" : prof.balance < 0 ? "text-sky-700" : "text-emerald-700";
+  const savedLeaveReason = normalizeLeaveReason(prof.leaveReason);
+  const profUid = resolveRenterRecordUniqueId(prof);
+  const isEditingLeaveReason = Boolean(state.gsLeaveReasonEditing);
+  const leaveReasonDraft = String(state.gsLeaveReasonDraft ?? "");
+  const leaveReasonSaving = Boolean(state.gsLeaveReasonSaving);
+  const leaveReasonError = String(state.gsLeaveReasonError || "");
   const detailFields = [
     { label: "Full Name", value: prof.renterName || "—" },
     { label: "Status", value: prof.statusLabel, isBadge: true },
@@ -502,6 +508,50 @@ function renderGlobalSearchProfileModal() {
         </div>
 
         <div class="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 bg-slate-50">
+          <section class="kh-gs-leave-reason-section rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-3" data-testid="gs-leave-reason-section">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div class="flex flex-wrap items-center gap-2">
+                ${iconHtml("file-text", "h-4 w-4 text-rose-600")}
+                <span class="text-xs font-extrabold uppercase tracking-wider text-rose-700">Reason for Leaving</span>
+                ${savedLeaveReason && profUid ? `<span class="text-[11px] font-mono font-semibold text-slate-500">Unique ID: ${esc(profUid)}</span>` : ""}
+              </div>
+              ${
+                !isEditingLeaveReason && !savedLeaveReason
+                  ? `<button type="button" data-action="gs-leave-reason-add" data-testid="gs-leave-reason-add-btn" class="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 text-xs font-bold text-blue-700 cursor-pointer transition">+ Add Reason</button>`
+                  : ""
+              }
+            </div>
+            ${
+              isEditingLeaveReason
+                ? `<div class="space-y-2.5" data-testid="gs-leave-reason-editor">
+                     <input
+                       id="kh-gs-leave-reason-input"
+                       data-testid="gs-leave-reason-input"
+                       type="text"
+                       maxlength="500"
+                       value="${esc(leaveReasonDraft)}"
+                       placeholder="Enter reason for leaving..."
+                       ${leaveReasonSaving ? "disabled" : ""}
+                       class="w-full h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#007BFF]"
+                     />
+                     ${leaveReasonError ? `<div class="text-xs font-semibold text-rose-700" data-testid="gs-leave-reason-error">${esc(leaveReasonError)}</div>` : ""}
+                     <div class="flex flex-wrap items-center justify-end gap-2">
+                       <button type="button" data-action="gs-leave-reason-cancel" data-testid="gs-leave-reason-cancel-btn" ${leaveReasonSaving ? "disabled" : ""} class="h-9 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-4 text-xs font-bold text-slate-700 cursor-pointer transition disabled:opacity-50">Cancel</button>
+                       <button type="button" data-action="gs-leave-reason-save" data-testid="gs-leave-reason-save-btn" ${leaveReasonSaving ? "disabled" : ""} class="kh-gs-solid-btn h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 text-xs font-extrabold text-white cursor-pointer transition disabled:opacity-50 inline-flex items-center gap-1.5">${leaveReasonSaving ? "Saving..." : `${iconHtml("check", "h-3.5 w-3.5")}<span>Save</span>`}</button>
+                     </div>
+                   </div>`
+                : savedLeaveReason
+                ? `<div class="kh-gs-leave-reason-box flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3" data-testid="gs-leave-reason-display">
+                     <p class="text-sm font-medium text-slate-900 leading-relaxed break-words flex-1 min-w-[200px]" data-testid="gs-leave-reason-text">${esc(savedLeaveReason)}</p>
+                     <div class="flex items-center gap-2 shrink-0">
+                       <button type="button" data-action="gs-leave-reason-edit" data-testid="gs-leave-reason-edit-btn" ${leaveReasonSaving ? "disabled" : ""} class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer transition">${iconHtml("pencil", "h-3 w-3")}<span>Edit</span></button>
+                       <button type="button" data-action="gs-leave-reason-delete" data-testid="gs-leave-reason-delete-btn" ${leaveReasonSaving ? "disabled" : ""} class="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 text-xs font-bold text-rose-700 cursor-pointer transition">${iconHtml("trash-2", "h-3 w-3")}<span>Delete</span></button>
+                     </div>
+                   </div>`
+                : `<p class="text-xs font-medium text-slate-500" data-testid="gs-leave-reason-empty">No reason recorded yet.</p>`
+            }
+          </section>
+
           <section class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-3">
             <div class="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-700 border-b border-slate-100 pb-2.5">
               ${iconHtml("id-card", "h-4 w-4 text-blue-600")}

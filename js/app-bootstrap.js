@@ -122,14 +122,34 @@ function commitWorkspace(updater, appsScriptAction, payload) {
   return syncPromise;
 }
 
-async function executeSaveOrDeleteRenterLeaveReason({ record, leaveReason }) {
+function resolveCurrentGlobalSearchProfile() {
+  const key = state.globalSearchProfileKey;
+  if (!key) return null;
+  const liveMatch = getGlobalSearchDirectoryItems().find((it) => it.key === key);
+  return liveMatch || state.globalSearchProfileFallback || null;
+}
+
+function resetGsLeaveReasonState() {
+  state.gsLeaveReasonEditing = false;
+  state.gsLeaveReasonDraft = "";
+  state.gsLeaveReasonSaving = false;
+  state.gsLeaveReasonError = "";
+}
+
+async function executeSaveOrDeleteRenterLeaveReason({ record, leaveReason, source = "rh" }) {
   const cleanReason = normalizeLeaveReason(leaveReason);
   const isDelete = cleanReason === "";
+  const isGs = source === "gs";
   const prop = record?.propertyId
     ? state.workspace.properties.find((p) => p.id === record.propertyId) || null
     : null;
-  state.rhLeaveReasonSaving = true;
-  state.rhLeaveReasonError = "";
+  if (isGs) {
+    state.gsLeaveReasonSaving = true;
+    state.gsLeaveReasonError = "";
+  } else {
+    state.rhLeaveReasonSaving = true;
+    state.rhLeaveReasonError = "";
+  }
   renderApp();
   try {
     const apiRes = await saveRenterLeaveReasonToAppsScript({
@@ -145,12 +165,30 @@ async function executeSaveOrDeleteRenterLeaveReason({ record, leaveReason }) {
     if (wsRes.ok) {
       state.workspace = wsRes.nextWorkspace;
       saveWorkspaceSessionCache(state.workspace);
-      if (state.rhViewingProfile) state.rhViewingProfile = wsRes.updatedRecord;
+      if (state.rhViewingProfile) {
+        if (!isGs) {
+          state.rhViewingProfile = wsRes.updatedRecord;
+        } else {
+          state.rhViewingProfile = resolveViewingRenterProfile(state.rhViewingProfile, state.workspace);
+        }
+      }
+      if (state.globalSearchProfileFallback) {
+        const fb = state.globalSearchProfileFallback;
+        const fbUid = resolveRenterRecordUniqueId(fb).toUpperCase();
+        const recUid = resolveRenterRecordUniqueId(record).toUpperCase();
+        if (isGs || (fb.id && fb.id === record?.id) || (fbUid && recUid && fbUid === recUid)) {
+          state.globalSearchProfileFallback = { ...fb, leaveReason: cleanReason };
+        }
+      }
     }
-    state.rhLeaveReasonEditing = false;
-    state.rhLeaveReasonDraft = "";
-    state.rhLeaveReasonSaving = false;
-    state.rhLeaveReasonError = "";
+    if (isGs) {
+      resetGsLeaveReasonState();
+    } else {
+      state.rhLeaveReasonEditing = false;
+      state.rhLeaveReasonDraft = "";
+      state.rhLeaveReasonSaving = false;
+      state.rhLeaveReasonError = "";
+    }
     state.lastSheetSyncMs = Date.now();
     renderApp();
     if (isDelete) {
@@ -160,11 +198,17 @@ async function executeSaveOrDeleteRenterLeaveReason({ record, leaveReason }) {
     }
     return { ok: true };
   } catch (err) {
-    state.rhLeaveReasonSaving = false;
-    state.rhLeaveReasonError = err instanceof Error ? err.message : "Failed to save reason for leaving.";
+    const errMsg = err instanceof Error ? err.message : "Failed to save reason for leaving.";
+    if (isGs) {
+      state.gsLeaveReasonSaving = false;
+      state.gsLeaveReasonError = errMsg;
+    } else {
+      state.rhLeaveReasonSaving = false;
+      state.rhLeaveReasonError = errMsg;
+    }
     renderApp();
-    showToast(state.rhLeaveReasonError);
-    return { ok: false, error: state.rhLeaveReasonError };
+    showToast(errMsg);
+    return { ok: false, error: errMsg };
   }
 }
 
@@ -493,6 +537,7 @@ document.addEventListener("click", async (e) => {
       if (found) {
         state.globalSearchProfileKey = found.key;
         state.globalSearchProfileFallback = found;
+        resetGsLeaveReasonState();
         state.searchOpen = false;
         renderApp();
       }
@@ -1619,7 +1664,7 @@ document.addEventListener("click", async (e) => {
     if (action === "back-to-flats") navigateToPage("home");
     else if (action === "open-search") { state.searchOpen = true; renderApp(); setTimeout(() => document.getElementById("kh-header-search-input")?.focus(), 20); }
     else if (action === "close-search") { state.searchOpen = false; state.searchQuery = ""; renderApp(); }
-    else if (action === "close-gs-profile") { state.globalSearchProfileKey = null; state.globalSearchProfileFallback = null; renderApp(); }
+    else if (action === "close-gs-profile") { state.globalSearchProfileKey = null; state.globalSearchProfileFallback = null; resetGsLeaveReasonState(); renderApp(); }
     else if (action === "close-receipt") { state.receiptBill = null; state.receiptWhatsAppMenuOpen = false; renderApp(); }
     else if (action === "logout") await handleLogout();
     else if (action === "conflict-ok") await handleConflictLogout();
@@ -2112,7 +2157,12 @@ document.addEventListener("click", async (e) => {
           const targetRec = resolveViewingRenterProfile(req.record, state.workspace) || req.record;
           state.confirmDeleteBill = null;
           state.confirmDeleteAction = null;
-          await executeSaveOrDeleteRenterLeaveReason({ record: targetRec, leaveReason: "" });
+          await executeSaveOrDeleteRenterLeaveReason({ record: targetRec, leaveReason: "", source: "rh" });
+        } else if (req.kind === "gs_leave_reason" && req.record) {
+          const targetRec = resolveCurrentGlobalSearchProfile() || req.record;
+          state.confirmDeleteBill = null;
+          state.confirmDeleteAction = null;
+          await executeSaveOrDeleteRenterLeaveReason({ record: targetRec, leaveReason: "", source: "gs" });
         }
       } finally { state.confirmDeleteBill = null; state.confirmDeleteAction = null; renderApp(); }
     } else if (action === "close-rh-view") {
@@ -2180,7 +2230,65 @@ document.addEventListener("click", async (e) => {
         return;
       }
       const currentViewing = resolveViewingRenterProfile(state.rhViewingProfile, state.workspace);
-      await executeSaveOrDeleteRenterLeaveReason({ record: currentViewing, leaveReason: cleanReason });
+      await executeSaveOrDeleteRenterLeaveReason({ record: currentViewing, leaveReason: cleanReason, source: "rh" });
+    } else if (action === "gs-leave-reason-add" && state.globalSearchProfileKey) {
+      state.gsLeaveReasonEditing = true;
+      state.gsLeaveReasonDraft = "";
+      state.gsLeaveReasonError = "";
+      renderApp();
+      const inp = document.getElementById("kh-gs-leave-reason-input");
+      if (inp) focusElementWithoutScroll(inp);
+    } else if (action === "gs-leave-reason-edit" && state.globalSearchProfileKey) {
+      const currentProf = resolveCurrentGlobalSearchProfile();
+      if (!currentProf) return;
+      state.gsLeaveReasonEditing = true;
+      state.gsLeaveReasonDraft = normalizeLeaveReason(currentProf.leaveReason);
+      state.gsLeaveReasonError = "";
+      renderApp();
+      const inp = document.getElementById("kh-gs-leave-reason-input");
+      if (inp) {
+        focusElementWithoutScroll(inp);
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch {}
+      }
+    } else if (action === "gs-leave-reason-cancel") {
+      if (state.gsLeaveReasonSaving) return;
+      resetGsLeaveReasonState();
+      renderApp();
+    } else if (action === "gs-leave-reason-delete" && state.globalSearchProfileKey) {
+      if (state.gsLeaveReasonSaving) return;
+      const currentProf = resolveCurrentGlobalSearchProfile();
+      const savedReason = normalizeLeaveReason(currentProf?.leaveReason);
+      if (!currentProf || !savedReason) return;
+      const uid = resolveRenterRecordUniqueId(currentProf);
+      openDeleteConfirmModal({
+        kind: "gs_leave_reason",
+        title: "Delete Reason for Leaving?",
+        detail: "This will permanently remove the saved Reason for Leaving from this renter's profile and Google Sheets.",
+        cancelLabel: "Cancel",
+        confirmLabel: "Yes, Delete",
+        record: currentProf,
+        summaryRows: [
+          {
+            label: "Renter",
+            value: [currentProf.renterName || "Tenant", uid ? `(${uid})` : ""].filter(Boolean).join(" "),
+          },
+          { label: "Reason for Leaving", value: savedReason, highlight: true },
+        ],
+      });
+    } else if (action === "gs-leave-reason-save" && state.globalSearchProfileKey) {
+      if (state.gsLeaveReasonSaving) return;
+      const rawInput = String(document.getElementById("kh-gs-leave-reason-input")?.value ?? state.gsLeaveReasonDraft ?? "");
+      const cleanReason = normalizeLeaveReason(rawInput);
+      if (!cleanReason) {
+        state.gsLeaveReasonError = "Please enter a reason before saving.";
+        renderApp();
+        const inp = document.getElementById("kh-gs-leave-reason-input");
+        if (inp) focusElementWithoutScroll(inp);
+        return;
+      }
+      const currentProf = resolveCurrentGlobalSearchProfile();
+      if (!currentProf) return;
+      await executeSaveOrDeleteRenterLeaveReason({ record: currentProf, leaveReason: cleanReason, source: "gs" });
     } else if (action === "open-rh-reactivate" && state.rhViewingProfile) {
       const rec = state.rhViewingProfile, eligibility = checkRenterReactivationEligibility(rec, state.workspace.flats);
       if (!eligibility.canReactivate) { showToast(eligibility.error || "Only renters with a 'Left' status can be reactivated."); return; }
@@ -2470,6 +2578,15 @@ document.addEventListener("input", (e) => {
     if (state.rhLeaveReasonError) {
       state.rhLeaveReasonError = "";
       const errEl = document.querySelector('[data-testid="rh-leave-reason-error"]');
+      if (errEl) errEl.remove();
+    }
+    return;
+  }
+  if (el.id === "kh-gs-leave-reason-input") {
+    state.gsLeaveReasonDraft = el.value;
+    if (state.gsLeaveReasonError) {
+      state.gsLeaveReasonError = "";
+      const errEl = document.querySelector('[data-testid="gs-leave-reason-error"]');
       if (errEl) errEl.remove();
     }
     return;
@@ -4300,6 +4417,11 @@ ev.preventDefault();
 document.querySelector('[data-testid="rh-leave-reason-save-btn"]')?.click();
 return;
 }
+if (ev.key === "Enter" && ev.target instanceof HTMLInputElement && ev.target.id === "kh-gs-leave-reason-input") {
+ev.preventDefault();
+document.querySelector('[data-testid="gs-leave-reason-save-btn"]')?.click();
+return;
+}
 if (ev.key === "Escape") {
 if (state.pendingRolePermissionsModal) {
 state.pendingRolePermissionsModal = null;
@@ -4333,6 +4455,7 @@ renderApp();
 } else if (state.globalSearchProfileKey) {
 state.globalSearchProfileKey = null;
 state.globalSearchProfileFallback = null;
+resetGsLeaveReasonState();
 renderApp();
 } else if (state.profileOpen) {
 if (state.profileSubPage) {

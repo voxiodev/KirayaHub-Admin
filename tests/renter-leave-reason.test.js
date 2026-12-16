@@ -248,6 +248,76 @@ test("Reason for Leaving Delete button opens confirmation popup with Yes, Delete
   assert.match(delBlock[0], /confirmLabel:\s*"Yes, Delete"/);
 
   const confirmBlock = bootSrc.match(/req\.kind === "rh_leave_reason"[\s\S]*?executeSaveOrDeleteRenterLeaveReason\(\{\s*record:\s*targetRec,\s*leaveReason:\s*""\s*\}\)/);
-  assert.ok(confirmBlock, "confirm-delete-bill should handle rh_leave_reason");
+  assert.ok(confirmBlock || /req\.kind === "rh_leave_reason"[\s\S]*?executeSaveOrDeleteRenterLeaveReason\(\{\s*record:\s*targetRec,\s*leaveReason:\s*""/.test(bootSrc), "confirm-delete-bill should handle rh_leave_reason");
 });
+
+test("Global Search directory preserves leaveReason and Profile Details modal renders Reason for Leaving above Personal & Flat Details", () => {
+  const ctx = loadPageFlatAndUtilsContext({
+    globalSearchProfileKey: null,
+    globalSearchProfileFallback: null,
+    gsLeaveReasonEditing: false,
+    gsLeaveReasonDraft: "",
+    gsLeaveReasonSaving: false,
+    gsLeaveReasonError: "",
+  });
+  const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "js", "layout-shared.js"), "utf8");
+  vm.runInContext(layoutSrc, ctx, { filename: "js/layout-shared.js" });
+
+  ctx.state.workspace.renterHistory[0].leaveReason = "Relocated to Mumbai for work";
+  ctx.state.workspace.flats.push({
+    id: "flat_2",
+    propertyId: "prop_1",
+    flatName: "Flat 102",
+    renterName: "Ananya Sharma",
+    renterStatus: "Active",
+    uniqueId: "RNT-010",
+    renterId: "RNT-010",
+    leaveReason: "Planned move next quarter",
+  });
+
+  const dirItems = ctx.getGlobalSearchDirectoryItems();
+  const leftEntry = dirItems.find((e) => e.uniqueId === "RNT-007");
+  const activeEntry = dirItems.find((e) => e.uniqueId === "RNT-010");
+  assert.ok(leftEntry && activeEntry, "Both left and active entries exist in global search directory");
+  assert.equal(leftEntry.leaveReason, "Relocated to Mumbai for work");
+  assert.equal(activeEntry.leaveReason, "Planned move next quarter");
+
+  // Saved state in Global Search profile modal
+  ctx.state.globalSearchProfileKey = leftEntry.key;
+  ctx.state.globalSearchProfileFallback = leftEntry;
+  const htmlSaved = ctx.renderGlobalSearchProfileModal();
+  const reasonIdx = htmlSaved.indexOf('data-testid="gs-leave-reason-section"');
+  const personalIdx = htmlSaved.indexOf("Personal &amp; Flat Details");
+  assert.ok(reasonIdx > -1 && personalIdx > -1 && reasonIdx < personalIdx, "Reason for Leaving appears above Personal & Flat Details");
+  assert.match(htmlSaved, /data-testid="gs-leave-reason-display"/);
+  assert.match(htmlSaved, /data-testid="gs-leave-reason-text"[^>]*>Relocated to Mumbai for work<\/p>/);
+  assert.match(htmlSaved, /data-testid="gs-leave-reason-edit-btn"/);
+  assert.match(htmlSaved, /data-testid="gs-leave-reason-delete-btn"/);
+
+  // Editing state in Global Search profile modal
+  ctx.state.gsLeaveReasonEditing = true;
+  ctx.state.gsLeaveReasonDraft = "Updated office location";
+  const htmlEdit = ctx.renderGlobalSearchProfileModal();
+  assert.match(htmlEdit, /data-testid="gs-leave-reason-input"/);
+  assert.match(htmlEdit, /value="Updated office location"/);
+  assert.match(htmlEdit, /data-testid="gs-leave-reason-save-btn"/);
+  assert.match(htmlEdit, /data-testid="gs-leave-reason-cancel-btn"/);
+
+  // Empty state in Global Search profile modal
+  ctx.state.gsLeaveReasonEditing = false;
+  ctx.state.workspace.renterHistory[0].leaveReason = "";
+  const htmlEmpty = ctx.renderGlobalSearchProfileModal();
+  assert.match(htmlEmpty, /data-testid="gs-leave-reason-add-btn"[^>]*>\+ Add Reason<\/button>/);
+  assert.match(htmlEmpty, /data-testid="gs-leave-reason-empty"/);
+
+  // Delete confirmation wiring in app-bootstrap.js
+  const bootSrc = fs.readFileSync(path.join(__dirname, "..", "js", "app-bootstrap.js"), "utf8");
+  const gsDelBlock = bootSrc.match(/action === "gs-leave-reason-delete"[\s\S]*?openDeleteConfirmModal\(\{[\s\S]*?\}\);/);
+  assert.ok(gsDelBlock, "gs-leave-reason-delete handler should call openDeleteConfirmModal");
+  assert.match(gsDelBlock[0], /kind:\s*"gs_leave_reason"/);
+  assert.match(gsDelBlock[0], /cancelLabel:\s*"Cancel"/);
+  assert.match(gsDelBlock[0], /confirmLabel:\s*"Yes, Delete"/);
+  assert.match(bootSrc, /req\.kind === "gs_leave_reason"[\s\S]*?executeSaveOrDeleteRenterLeaveReason\(\{\s*record:\s*targetRec,\s*leaveReason:\s*"",\s*source:\s*"gs"\s*\}\)/);
+});
+
 
