@@ -837,10 +837,12 @@ function archiveAndResetFlatOnLeft({ flat, draft, property, existingHistory = []
     electricityMeterNumber: String(d.electricityMeterNumber ?? flat.electricityMeterNumber ?? "").trim(),
     pngMeterNumber: String(d.pngMeterNumber ?? flat.pngMeterNumber ?? "").trim(),
     waterMeterNumber: String(d.waterMeterNumber ?? flat.waterMeterNumber ?? "").trim(),
+    leaveReason: String(d.leaveReason ?? flat.leaveReason ?? existingMatch?.leaveReason ?? "").trim(),
     archivedAtMs: nowMs,
   };
   const resetFlat = {
     ...flat,
+    leaveReason: "",
     flatName: nextFlatName,
     pngNumber: String(d.pngNumber ?? flat.pngNumber ?? ""),
     pngMeterNumber: String(d.pngMeterNumber ?? flat.pngMeterNumber ?? ""),
@@ -7451,5 +7453,177 @@ function buildSinglePagePdfFromJpeg(jpegBytes, imgWidthPx, imgHeightPx, opts = {
   return finalBytes;
 }
 
+function normalizeLeaveReason(reason) {
+  return String(reason || "").trim();
+}
 
+function resolveRenterRecordUniqueId(record) {
+  if (!record || typeof record !== "object") return "";
+  return String(record.uniqueId || record.renterId || "").trim();
+}
 
+function resolveViewingRenterProfile(viewing, workspace) {
+  if (!viewing || typeof viewing !== "object") return null;
+  const ws = workspace && typeof workspace === "object" ? workspace : {};
+  const flats = Array.isArray(ws.flats) ? ws.flats : [];
+  const history = Array.isArray(ws.renterHistory) ? ws.renterHistory : [];
+  const viewId = String(viewing.id || "").trim();
+  const viewUid = resolveRenterRecordUniqueId(viewing).toUpperCase();
+  const flat = flats.find((f) => f && f.id === viewing.flatId) || null;
+  const prop =
+    flat && Array.isArray(ws.properties)
+      ? ws.properties.find((p) => p && p.id === flat.propertyId)
+      : null;
+
+  if (flat && (viewId === `live_${flat.id}` || viewId === `active_${flat.id}`)) {
+    const liveHistMatch = history.find(
+      (h) =>
+        h &&
+        h.flatId === flat.id &&
+        viewUid &&
+        resolveRenterRecordUniqueId(h).toUpperCase() === viewUid
+    );
+    const liveReason =
+      flat.leaveReason !== undefined && String(flat.leaveReason || "").trim() !== ""
+        ? flat.leaveReason
+        : liveHistMatch?.leaveReason ?? viewing.leaveReason ?? "";
+    return {
+      ...viewing,
+      ...flat,
+      id: viewId,
+      flatId: flat.id,
+      flatName: flat.flatName || viewing.flatName || "",
+      propertyId: flat.propertyId || viewing.propertyId || "",
+      propertyName: prop?.name || viewing.propertyName || "",
+      status: flat.renterStatus || viewing.status || "Active",
+      leaveReason: normalizeLeaveReason(liveReason),
+    };
+  }
+
+  const byId = viewId ? history.find((h) => h && h.id === viewId) : null;
+  if (byId) {
+    return {
+      ...viewing,
+      ...byId,
+      leaveReason: normalizeLeaveReason(byId.leaveReason ?? viewing.leaveReason ?? ""),
+    };
+  }
+  if (viewUid) {
+    const byUid = history.find(
+      (h) =>
+        h &&
+        resolveRenterRecordUniqueId(h).toUpperCase() === viewUid &&
+        (!viewing.flatId || h.flatId === viewing.flatId)
+    );
+    if (byUid) {
+      return {
+        ...viewing,
+        ...byUid,
+        leaveReason: normalizeLeaveReason(byUid.leaveReason ?? viewing.leaveReason ?? ""),
+      };
+    }
+  }
+  return {
+    ...viewing,
+    leaveReason: normalizeLeaveReason(viewing.leaveReason ?? ""),
+  };
+}
+
+function updateRenterLeaveReasonInWorkspace({ workspace, record, leaveReason }) {
+  const ws = workspace && typeof workspace === "object" ? workspace : { ...EMPTY_WORKSPACE };
+  const rec = record && typeof record === "object" ? record : null;
+  if (!rec) {
+    return {
+      ok: false,
+      error: "No renter record selected.",
+      nextWorkspace: ws,
+      updatedRecord: null,
+    };
+  }
+  const nextReason = normalizeLeaveReason(leaveReason);
+  const targetId = String(rec.id || "").trim();
+  const targetUid = resolveRenterRecordUniqueId(rec);
+  const targetUidUpper = targetUid.toUpperCase();
+  const targetFlatId = String(rec.flatId || "").trim();
+  const isLiveSynthetic = targetId.startsWith("live_") || targetId.startsWith("active_");
+
+  const flats = Array.isArray(ws.flats) ? ws.flats : [];
+  const history = Array.isArray(ws.renterHistory) ? ws.renterHistory : [];
+
+  let matchedAnyHistory = false;
+  let updatedHistoryRecord = null;
+  const nextHistory = history.map((h) => {
+    if (!h) return h;
+    const hId = String(h.id || "").trim();
+    const hUidUpper = resolveRenterRecordUniqueId(h).toUpperCase();
+    const hFlatId = String(h.flatId || "").trim();
+    const idMatch = Boolean(targetId && !isLiveSynthetic && hId === targetId);
+    const uidMatch = Boolean(
+      targetUidUpper &&
+        hUidUpper === targetUidUpper &&
+        (!targetFlatId || !hFlatId || hFlatId === targetFlatId)
+    );
+    if (idMatch || uidMatch) {
+      matchedAnyHistory = true;
+      const nextRec = { ...h, leaveReason: nextReason };
+      if (idMatch || !updatedHistoryRecord) updatedHistoryRecord = nextRec;
+      return nextRec;
+    }
+    return h;
+  });
+
+  const resolvedHistId =
+    !isLiveSynthetic && targetId
+      ? targetId
+      : targetFlatId && targetUid
+      ? `hist_${targetFlatId}_${targetUid}`
+      : targetId || `hist_${Date.now()}`;
+
+  if (!matchedAnyHistory) {
+    const createdRec = {
+      ...rec,
+      id: resolvedHistId,
+      uniqueId: targetUid,
+      renterId: targetUid || rec.renterId || "",
+      flatId: targetFlatId,
+      leaveReason: nextReason,
+    };
+    nextHistory.unshift(createdRec);
+    updatedHistoryRecord = createdRec;
+  }
+
+  let updatedFlat = null;
+  const nextFlats = flats.map((f) => {
+    if (!f || !targetFlatId || f.id !== targetFlatId) return f;
+    const fUidUpper = resolveRenterRecordUniqueId(f).toUpperCase();
+    const matchesFlatOccupant =
+      isLiveSynthetic ||
+      (targetUidUpper && fUidUpper === targetUidUpper) ||
+      (!targetUidUpper && rec.status === "Active");
+    if (!matchesFlatOccupant) return f;
+    updatedFlat = { ...f, leaveReason: nextReason };
+    return updatedFlat;
+  });
+
+  const nextViewing = {
+    ...rec,
+    ...(updatedHistoryRecord && !isLiveSynthetic ? updatedHistoryRecord : {}),
+    id: targetId || updatedHistoryRecord?.id || resolvedHistId,
+    uniqueId: targetUid,
+    renterId: targetUid || rec.renterId || "",
+    flatId: targetFlatId,
+    leaveReason: nextReason,
+  };
+
+  return {
+    ok: true,
+    nextWorkspace: {
+      ...ws,
+      flats: nextFlats,
+      renterHistory: nextHistory,
+    },
+    updatedRecord: nextViewing,
+    persistedHistoryId: updatedHistoryRecord?.id || resolvedHistId,
+    updatedFlat,
+  };
+}

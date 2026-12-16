@@ -406,6 +406,9 @@ function buildFlatFormData(flat, files = {}) {
   appendFormField(fd, "carriedForwardAdvance", Number(flat.openingAdvance ?? flat.carriedForwardAdvance) || 0);
   appendFormField(fd, "carriedForwardAmount", Number(flat.carriedForwardAmount) || 0);
   appendFormField(fd, "carriedForwardType", flat.carriedForwardType || "");
+  if (flat.leaveReason !== undefined) {
+    appendFormField(fd, "leaveReason", String(flat.leaveReason || "").trim());
+  }
   const bhk = flat.bhk || {};
   appendFormField(fd, "bhkFlatLocation", bhk.flatLocation || "");
   appendFormField(fd, "bhkRooms", Number(bhk.rooms) || 0);
@@ -437,6 +440,60 @@ function buildFlatFormData(flat, files = {}) {
   appendFormFileBlob(fd, "aadhaarFront", files.aadhaarFront);
   appendFormFileBlob(fd, "aadhaarBack", files.aadhaarBack);
   return fd;
+}
+
+async function saveRenterLeaveReasonToAppsScript({ record, leaveReason, prop = null }) {
+  const rec = record && typeof record === "object" ? record : {};
+  const cleanReason = String(leaveReason || "").trim();
+  const uid = String(rec.uniqueId || rec.renterId || "").trim();
+  const flatId = String(rec.flatId || "").trim();
+  const recordId = String(rec.id || "").trim();
+  const isLiveSynthetic = recordId.startsWith("live_") || recordId.startsWith("active_");
+  const persistedId =
+    recordId && !isLiveSynthetic
+      ? recordId
+      : flatId && uid
+      ? `hist_${flatId}_${uid}`
+      : recordId || `hist_${Date.now()}`;
+
+  const res = await callAppsScript("save_renter_leave_reason", {
+    id: persistedId,
+    recordId: persistedId,
+    uniqueId: uid,
+    renterId: uid,
+    flatId,
+    leaveReason: cleanReason,
+    reason: cleanReason,
+    updateFlat: isLiveSynthetic || String(rec.status || "") === "Active",
+    record: {
+      ...rec,
+      id: persistedId,
+      uniqueId: uid,
+      renterId: uid,
+      leaveReason: cleanReason,
+    },
+  });
+
+  if (res.ok) return res;
+
+  try {
+    const fd = buildRenterFormData({
+      flat: {
+        ...rec,
+        id: flatId || rec.id || "",
+        renterStatus: rec.status || rec.renterStatus || "Left",
+        leaveReason: cleanReason,
+      },
+      prop: prop || (rec.propertyName ? { id: rec.propertyId || "", name: rec.propertyName } : null),
+      isNewAssignment: false,
+      historyOnly: !(isLiveSynthetic || String(rec.status || "") === "Active"),
+      recordId: persistedId,
+    });
+    await submitFormDataToAppsScript(fd);
+    return { ok: true, fallbackFormData: true, error: res.error || "" };
+  } catch {
+    return res;
+  }
 }
 
 function buildRenterFormData({ flat, prop, archived = null, isNewAssignment = false, allowExistingUniqueId = false, syncAadhaarByUniqueId = false, historyOnly = false, recordId = "", files = {} }) {
@@ -496,6 +553,9 @@ function buildRenterFormData({ flat, prop, archived = null, isNewAssignment = fa
   appendFormField(fd, "electricityMeterNumber", flat.electricityMeterNumber || "");
   appendFormField(fd, "pngMeterNumber", flat.pngMeterNumber || "");
   appendFormField(fd, "waterMeterNumber", flat.waterMeterNumber || "");
+  if (flat.leaveReason !== undefined) {
+    appendFormField(fd, "leaveReason", String(flat.leaveReason || "").trim());
+  }
   appendFormField(fd, "renterPhotoUrl", safeRemoteUrl(flat.renterPhotoUrl));
   appendFormField(fd, "aadhaarFrontUrl", safeRemoteUrl(flat.aadhaarFrontUrl));
   appendFormField(fd, "aadhaarBackUrl", safeRemoteUrl(flat.aadhaarBackUrl));
@@ -525,6 +585,9 @@ function buildRenterFormData({ flat, prop, archived = null, isNewAssignment = fa
     appendFormField(fd, "archivedRenterPhotoUrl", safeRemoteUrl(archived.renterPhotoUrl));
     appendFormField(fd, "archivedAadhaarFrontUrl", safeRemoteUrl(archived.aadhaarFrontUrl));
     appendFormField(fd, "archivedAadhaarBackUrl", safeRemoteUrl(archived.aadhaarBackUrl));
+    if (archived.leaveReason !== undefined) {
+      appendFormField(fd, "archivedLeaveReason", String(archived.leaveReason || "").trim());
+    }
   }
   return fd;
 }

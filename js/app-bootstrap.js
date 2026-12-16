@@ -122,6 +122,52 @@ function commitWorkspace(updater, appsScriptAction, payload) {
   return syncPromise;
 }
 
+async function executeSaveOrDeleteRenterLeaveReason({ record, leaveReason }) {
+  const cleanReason = normalizeLeaveReason(leaveReason);
+  const isDelete = cleanReason === "";
+  const prop = record?.propertyId
+    ? state.workspace.properties.find((p) => p.id === record.propertyId) || null
+    : null;
+  state.rhLeaveReasonSaving = true;
+  state.rhLeaveReasonError = "";
+  renderApp();
+  try {
+    const apiRes = await saveRenterLeaveReasonToAppsScript({
+      record,
+      leaveReason: cleanReason,
+      prop,
+    });
+    const wsRes = updateRenterLeaveReasonInWorkspace({
+      workspace: state.workspace,
+      record,
+      leaveReason: cleanReason,
+    });
+    if (wsRes.ok) {
+      state.workspace = wsRes.nextWorkspace;
+      saveWorkspaceSessionCache(state.workspace);
+      if (state.rhViewingProfile) state.rhViewingProfile = wsRes.updatedRecord;
+    }
+    state.rhLeaveReasonEditing = false;
+    state.rhLeaveReasonDraft = "";
+    state.rhLeaveReasonSaving = false;
+    state.rhLeaveReasonError = "";
+    state.lastSheetSyncMs = Date.now();
+    renderApp();
+    if (isDelete) {
+      showToast(apiRes.ok ? "Reason for leaving deleted & synced." : "Reason for leaving deleted locally.");
+    } else {
+      showToast(apiRes.ok ? "Reason for leaving saved to Google Sheets." : "Reason for leaving saved locally.");
+    }
+    return { ok: true };
+  } catch (err) {
+    state.rhLeaveReasonSaving = false;
+    state.rhLeaveReasonError = err instanceof Error ? err.message : "Failed to save reason for leaving.";
+    renderApp();
+    showToast(state.rhLeaveReasonError);
+    return { ok: false, error: state.rhLeaveReasonError };
+  }
+}
+
 function stopSessionMonitors() {
   khSingleDeviceSession.unsubscribe();
   const unsubKeys = [
@@ -1340,6 +1386,10 @@ document.addEventListener("click", async (e) => {
       state.rhViewingProfile = flat && (id === `live_${flat.id}` || id === `active_${flat.id}`)
         ? { id, flatId: flat.id, flatName: flat.flatName, propertyName: prop?.name || "", status: "Active", ...flat }
         : state.workspace.renterHistory.find((h) => h.id === id) || null;
+      state.rhLeaveReasonEditing = false;
+      state.rhLeaveReasonDraft = "";
+      state.rhLeaveReasonSaving = false;
+      state.rhLeaveReasonError = "";
       renderApp();
       return;
     }
@@ -2058,10 +2108,80 @@ document.addEventListener("click", async (e) => {
             const uidMsg = delRes.shouldDeleteFirebaseRenter && delRes.orphanedUniqueId ? ` & Unique ID ${delRes.orphanedUniqueId}` : "";
             showToast(`Permanently deleted ${delRes.deletedRecord?.renterName || "renter"}, ${bCnt} bill(s)${uidMsg}.`);
           }
+        } else if (req.kind === "rh_leave_reason" && req.record) {
+          const targetRec = resolveViewingRenterProfile(req.record, state.workspace) || req.record;
+          state.confirmDeleteBill = null;
+          state.confirmDeleteAction = null;
+          await executeSaveOrDeleteRenterLeaveReason({ record: targetRec, leaveReason: "" });
         }
       } finally { state.confirmDeleteBill = null; state.confirmDeleteAction = null; renderApp(); }
-    } else if (action === "close-rh-view") { state.rhViewingProfile = null; state.rhReactivateModal = null; renderApp(); }
-    else if (action === "open-rh-reactivate" && state.rhViewingProfile) {
+    } else if (action === "close-rh-view") {
+      state.rhViewingProfile = null;
+      state.rhReactivateModal = null;
+      state.rhLeaveReasonEditing = false;
+      state.rhLeaveReasonDraft = "";
+      state.rhLeaveReasonSaving = false;
+      state.rhLeaveReasonError = "";
+      renderApp();
+    } else if (action === "rh-leave-reason-add" && state.rhViewingProfile) {
+      state.rhLeaveReasonEditing = true;
+      state.rhLeaveReasonDraft = "";
+      state.rhLeaveReasonError = "";
+      renderApp();
+      const inp = document.getElementById("kh-rh-leave-reason-input");
+      if (inp) focusElementWithoutScroll(inp);
+    } else if (action === "rh-leave-reason-edit" && state.rhViewingProfile) {
+      const currentViewing = resolveViewingRenterProfile(state.rhViewingProfile, state.workspace);
+      state.rhLeaveReasonEditing = true;
+      state.rhLeaveReasonDraft = normalizeLeaveReason(currentViewing?.leaveReason);
+      state.rhLeaveReasonError = "";
+      renderApp();
+      const inp = document.getElementById("kh-rh-leave-reason-input");
+      if (inp) {
+        focusElementWithoutScroll(inp);
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch {}
+      }
+    } else if (action === "rh-leave-reason-cancel") {
+      if (state.rhLeaveReasonSaving) return;
+      state.rhLeaveReasonEditing = false;
+      state.rhLeaveReasonDraft = "";
+      state.rhLeaveReasonError = "";
+      renderApp();
+    } else if (action === "rh-leave-reason-delete" && state.rhViewingProfile) {
+      if (state.rhLeaveReasonSaving) return;
+      const currentViewing = resolveViewingRenterProfile(state.rhViewingProfile, state.workspace);
+      const savedReason = normalizeLeaveReason(currentViewing?.leaveReason);
+      if (!savedReason) return;
+      const uid = resolveRenterRecordUniqueId(currentViewing);
+      openDeleteConfirmModal({
+        kind: "rh_leave_reason",
+        title: "Delete Reason for Leaving?",
+        detail: "This will permanently remove the saved Reason for Leaving from this renter's profile and Google Sheets.",
+        cancelLabel: "Cancel",
+        confirmLabel: "Yes, Delete",
+        record: currentViewing,
+        summaryRows: [
+          {
+            label: "Renter",
+            value: [currentViewing?.renterName || "Tenant", uid ? `(${uid})` : ""].filter(Boolean).join(" "),
+          },
+          { label: "Reason for Leaving", value: savedReason, highlight: true },
+        ],
+      });
+    } else if (action === "rh-leave-reason-save" && state.rhViewingProfile) {
+      if (state.rhLeaveReasonSaving) return;
+      const rawInput = String(document.getElementById("kh-rh-leave-reason-input")?.value ?? state.rhLeaveReasonDraft ?? "");
+      const cleanReason = normalizeLeaveReason(rawInput);
+      if (!cleanReason) {
+        state.rhLeaveReasonError = "Please enter a reason before saving.";
+        renderApp();
+        const inp = document.getElementById("kh-rh-leave-reason-input");
+        if (inp) focusElementWithoutScroll(inp);
+        return;
+      }
+      const currentViewing = resolveViewingRenterProfile(state.rhViewingProfile, state.workspace);
+      await executeSaveOrDeleteRenterLeaveReason({ record: currentViewing, leaveReason: cleanReason });
+    } else if (action === "open-rh-reactivate" && state.rhViewingProfile) {
       const rec = state.rhViewingProfile, eligibility = checkRenterReactivationEligibility(rec, state.workspace.flats);
       if (!eligibility.canReactivate) { showToast(eligibility.error || "Only renters with a 'Left' status can be reactivated."); return; }
       const vacantData = buildVacantFlatsByProperty(state.workspace.properties, state.workspace.flats, "");
@@ -2343,6 +2463,15 @@ document.addEventListener("input", (e) => {
       if (profField === "renterStatus" && el.value !== "Active" && el.value !== "Left") return;
     }
     state.profileDraft[profField] = profField === "aadhaarNumber" ? applyAadhaarMaskToInput(el) : el.value;
+    return;
+  }
+  if (el.id === "kh-rh-leave-reason-input") {
+    state.rhLeaveReasonDraft = el.value;
+    if (state.rhLeaveReasonError) {
+      state.rhLeaveReasonError = "";
+      const errEl = document.querySelector('[data-testid="rh-leave-reason-error"]');
+      if (errEl) errEl.remove();
+    }
     return;
   }
   const rhEditField = el.getAttribute("data-rh-edit-field");
@@ -4166,6 +4295,11 @@ ev.stopPropagation();
 }
 return;
 }
+if (ev.key === "Enter" && ev.target instanceof HTMLInputElement && ev.target.id === "kh-rh-leave-reason-input") {
+ev.preventDefault();
+document.querySelector('[data-testid="rh-leave-reason-save-btn"]')?.click();
+return;
+}
 if (ev.key === "Escape") {
 if (state.pendingRolePermissionsModal) {
 state.pendingRolePermissionsModal = null;
@@ -4220,6 +4354,23 @@ renderApp();
 } else if (state.searchOpen) {
 state.searchOpen = false;
 renderApp();
+} else if (state.rhReactivateModal) {
+if (!state.rhReactivateModal.submitting) {
+state.rhReactivateModal = null;
+renderApp();
+}
+} else if (state.rhLeaveReasonEditing) {
+if (!state.rhLeaveReasonSaving) {
+state.rhLeaveReasonEditing = false;
+state.rhLeaveReasonDraft = "";
+state.rhLeaveReasonError = "";
+renderApp();
+}
+} else if (state.rhViewingProfile) {
+if (!state.rhLeaveReasonSaving) {
+state.rhViewingProfile = null;
+renderApp();
+}
 } else if (state.privateChat.open) {
 state.privateChat.open = false;
 state.privateChat.confirmClearOpen = false;

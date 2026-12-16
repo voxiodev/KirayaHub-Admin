@@ -2122,9 +2122,15 @@ function renderTabRenterHistory(property, flat) {
         String(p.aadhaarNumber || "").toLowerCase().includes(q) ||
         String(p.renterId || "").toLowerCase().includes(q)
   );
-  const viewing = state.rhViewingProfile;
+  const viewing = resolveViewingRenterProfile(state.rhViewingProfile, state.workspace);
   const viewingSummary = viewing ? buildRenterFinancialSummary(viewing.renterId, state.workspace.bills, viewing.status, viewing.flatId, viewing) : null;
   const viewingEligibility = viewing ? checkRenterReactivationEligibility(viewing, state.workspace.flats) : null;
+  const savedLeaveReason = normalizeLeaveReason(viewing?.leaveReason);
+  const viewingUid = resolveRenterRecordUniqueId(viewing);
+  const isEditingLeaveReason = Boolean(state.rhLeaveReasonEditing);
+  const leaveReasonDraft = String(state.rhLeaveReasonDraft ?? "");
+  const leaveReasonSaving = Boolean(state.rhLeaveReasonSaving);
+  const leaveReasonError = String(state.rhLeaveReasonError || "");
   const reactivateDraft = state.rhReactivateModal;
   const editing = state.rhEditingDraft;
   return `
@@ -2363,6 +2369,48 @@ function renderTabRenterHistory(property, flat) {
                   </div>
                 </div>
                 <div class="p-6 max-h-[78vh] overflow-y-auto space-y-5">
+                  <div class="kh-leave-reason-section w-full rounded-2xl border border-white/15 bg-white/5 p-4 space-y-3" data-testid="rh-leave-reason-section">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <span class="kh-leave-reason-heading text-xs font-bold uppercase tracking-wider text-rose-300">Reason for Leaving</span>
+                        ${savedLeaveReason && viewingUid ? `<span class="kh-leave-reason-uid text-[11px] font-mono text-slate-400">Unique ID: ${esc(viewingUid)}</span>` : ""}
+                      </div>
+                      ${
+                        !isEditingLeaveReason && !savedLeaveReason
+                          ? `<button type="button" data-action="rh-leave-reason-add" data-testid="rh-leave-reason-add-btn" class="kh-leave-reason-add-btn inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 px-3 py-1.5 text-xs font-bold text-sky-200 cursor-pointer transition">+ Add Reason</button>`
+                          : ""
+                      }
+                    </div>
+                    ${
+                      isEditingLeaveReason
+                        ? `<div class="space-y-2.5" data-testid="rh-leave-reason-editor">
+                             <input
+                               id="kh-rh-leave-reason-input"
+                               data-testid="rh-leave-reason-input"
+                               type="text"
+                               maxlength="500"
+                               value="${esc(leaveReasonDraft)}"
+                               placeholder="Enter reason for leaving..."
+                               ${leaveReasonSaving ? "disabled" : ""}
+                               class="w-full h-10 rounded-xl border border-white/20 bg-slate-950/70 px-3.5 text-sm text-white placeholder:text-slate-400 outline-none focus:border-[#007BFF]"
+                             />
+                             ${leaveReasonError ? `<div class="text-xs font-medium text-rose-300" data-testid="rh-leave-reason-error">${esc(leaveReasonError)}</div>` : ""}
+                             <div class="flex flex-wrap items-center justify-end gap-2">
+                               <button type="button" data-action="rh-leave-reason-cancel" data-testid="rh-leave-reason-cancel-btn" ${leaveReasonSaving ? "disabled" : ""} class="h-9 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 px-4 text-xs font-semibold text-white cursor-pointer transition disabled:opacity-50">Cancel</button>
+                               <button type="button" data-action="rh-leave-reason-save" data-testid="rh-leave-reason-save-btn" ${leaveReasonSaving ? "disabled" : ""} class="h-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 text-xs font-bold text-white cursor-pointer transition disabled:opacity-50 inline-flex items-center gap-1.5">${leaveReasonSaving ? "Saving..." : `${iconHtml("check", "h-3.5 w-3.5")}<span>Save</span>`}</button>
+                             </div>
+                           </div>`
+                        : savedLeaveReason
+                        ? `<div class="kh-leave-reason-box flex flex-wrap items-start justify-between gap-3 rounded-xl border border-white/15 bg-slate-950/55 px-4 py-3" data-testid="rh-leave-reason-display">
+                             <p class="text-sm text-slate-100 leading-relaxed break-words flex-1 min-w-[200px]" data-testid="rh-leave-reason-text">${esc(savedLeaveReason)}</p>
+                             <div class="flex items-center gap-2 shrink-0">
+                               <button type="button" data-action="rh-leave-reason-edit" data-testid="rh-leave-reason-edit-btn" ${leaveReasonSaving ? "disabled" : ""} class="kh-leave-reason-edit-btn inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-bold text-white cursor-pointer transition">${iconHtml("pencil", "h-3 w-3")}<span>Edit</span></button>
+                               <button type="button" data-action="rh-leave-reason-delete" data-testid="rh-leave-reason-delete-btn" ${leaveReasonSaving ? "disabled" : ""} class="kh-leave-reason-delete-btn inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/35 px-3 py-1.5 text-xs font-bold text-rose-200 cursor-pointer transition">${iconHtml("trash-2", "h-3 w-3")}<span>Delete</span></button>
+                             </div>
+                           </div>`
+                        : `<p class="text-xs text-slate-400" data-testid="rh-leave-reason-empty">No reason recorded yet.</p>`
+                    }
+                  </div>
                   <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                     <div class="rounded-2xl border border-white/15 bg-white/5 p-4 space-y-1.5">
                       <div class="font-bold text-sky-300 uppercase tracking-wider mb-2">Personal Details</div>

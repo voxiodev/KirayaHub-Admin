@@ -400,4 +400,23 @@ test("receipt itemized charges column prevents horizontal clipping on mobile vie
   );
 });
 
+test("receipt modal note line (.kh-rv-note-bar > div:first-child) uses red color across light and dark themes while disclaimer stays slate", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "css", "styles.css"), "utf8");
+  const layout = fs.readFileSync(path.join(__dirname, "..", "js", "layout-shared.js"), "utf8");
+
+  assert.match(
+    css,
+    /\.kh-receipt-sheet\s+\.kh-rv-note-bar\s*>\s*div:first-child,[\s\S]{0,200}\.kh-app-shell\[data-theme="dark"\]\s+\.kh-receipt-sheet\s+\.kh-rv-note-bar\s*>\s*div:first-child,[\s\S]{0,200}\.kh-app-shell\[data-theme="light"\]\s+\.kh-receipt-sheet\s+\.kh-rv-note-bar\s*>\s*div:first-child\s*\{[^}]*color:\s*#b91c1c\s*!important;/
+  );
+  assert.match(
+    css,
+    /\.kh-receipt-sheet\s+\.kh-rv-note-bar,\s*\.kh-app-shell\[data-theme="dark"\]\s+\.kh-receipt-sheet\s+\.kh-rv-note-bar\s*\{[^}]*color:\s*#475569\s*!important;/
+  );
+  assert.match(
+    layout,
+    /<div class="kh-rv-note-bar">\s*<div>\$\{bill\.notes \? `Note: \$\{esc\(bill\.notes\)\}` : "Note: Payment is required on time to avoid any late fee\."\}<\/div>\s*<div>Disclaimer:/
+  );
+});
+
+
 

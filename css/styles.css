@@ -2193,6 +2193,10 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 .kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page button[data-testid="save-generate-bill-btn"]:disabled * {
   color: #64748b !important;
 }
+.kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-leave-reason-box {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
 /* Keep nested split modal dark backdrop clean when opened inside light flat page */
 .kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .fixed.inset-0 {
   background-color: rgba(15, 23, 42, 0.56) !important;
@@ -4516,6 +4520,11 @@ html[data-theme="dark"] body[data-page="home"] {
   line-height: 1.45;
   color: #475569 !important;
   padding: 2px 8px 0;
+}
+.kh-receipt-sheet .kh-rv-note-bar > div:first-child,
+.kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-rv-note-bar > div:first-child,
+.kh-app-shell[data-theme="light"] .kh-receipt-sheet .kh-rv-note-bar > div:first-child {
+  color: #b91c1c !important;
 }
 .kh-receipt-sheet .kh-receipt-footer,
 .kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-receipt-footer,

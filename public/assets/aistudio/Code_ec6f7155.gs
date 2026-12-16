@@ -127,6 +127,7 @@ var SHEET_HEADERS = {
     "Shifted_To_Flat_ID",
     "Shifted_To_Flat_Name",
     "Shifted_To_Property_Name",
+    "Leave_Reason",
   ],
   Renter: [
     "ID",
@@ -176,6 +177,7 @@ var SHEET_HEADERS = {
     "Shifted_To_Flat_ID",
     "Shifted_To_Flat_Name",
     "Shifted_To_Property_Name",
+    "Leave_Reason",
   ],
   Bills: [
     "ID",
@@ -984,6 +986,7 @@ function handleFormDataSubmission_(fields, files) {
         renterPhotoUrl: String(fields.renterPhotoUrl || ""),
         aadhaarFrontUrl: String(fields.aadhaarFrontUrl || ""),
         aadhaarBackUrl: String(fields.aadhaarBackUrl || ""),
+        leaveReason: fields.leaveReason !== undefined ? String(fields.leaveReason || "").trim() : undefined,
       });
       var incomingFlatStatus = String(flatObj.renterStatus || "").trim();
       if (incomingFlatStatus === "Left" || incomingFlatStatus === "Vacant" || !flatObj.renterName) {
@@ -1135,6 +1138,7 @@ function handleFormDataSubmission_(fields, files) {
             renterPhotoUrl: String(fields.archivedRenterPhotoUrl || ""),
             aadhaarFrontUrl: String(fields.archivedAadhaarFrontUrl || ""),
             aadhaarBackUrl: String(fields.archivedAadhaarBackUrl || ""),
+            leaveReason: fields.archivedLeaveReason !== undefined ? String(fields.archivedLeaveReason || "").trim() : undefined,
           })
         );
       }
@@ -1177,6 +1181,9 @@ function handleFormDataSubmission_(fields, files) {
         aadhaarFrontUrl: String(fields.aadhaarFrontUrl || ""),
         aadhaarBackUrl: String(fields.aadhaarBackUrl || ""),
       };
+      if (fields.leaveReason !== undefined) {
+        renterRecord.leaveReason = String(fields.leaveReason || "").trim();
+      }
       if (incomingRenterStatus === "Left") {
         renterRecord.shiftText = "";
         renterRecord.openingDue = 0;
@@ -1263,6 +1270,7 @@ function handleFormDataSubmission_(fields, files) {
           Rent_Payment_Mode: renterRecord.rentPaymentMode,
           Total_Family_Members: renterRecord.totalFamilyMembers,
           Renter_Status: renterRecord.status,
+          Leave_Reason: renterRecord.leaveReason !== undefined ? renterRecord.leaveReason : undefined,
           Join_Date: renterRecord.joinDate,
           End_Date: renterRecord.endDate,
           Updated_At: istIsoTimestamp_(),
@@ -2157,6 +2165,11 @@ function handleWriteActionLocked_(action, body) {
       return { ok: true, id: delFdId, data: getLandAndFdData_() };
     }
 
+    case "save_renter_leave_reason":
+    case "update_renter_leave_reason": {
+      return saveRenterLeaveReasonLocked_(body);
+    }
+
     default:
       return { ok: false, error: "Unsupported action: " + action };
   }
@@ -2951,8 +2964,14 @@ function flatToFields_(f) {
     Aadhaar_Back_URL: String(f.aadhaarBackUrl || ""),
     Updated_At: now,
   };
+  if (f.leaveReason !== undefined) {
+    fields.Leave_Reason = String(f.leaveReason || "").trim();
+  }
 
   if (!hasRenter || statusVal === "Vacant" || statusVal === "Left") {
+    if (!hasRenter || statusVal === "Vacant") {
+      fields.Leave_Reason = "";
+    }
     fields.Shift_Text = "";
     fields.Opening_Due = 0;
     fields.Opening_Advance = 0;
@@ -3225,6 +3244,7 @@ function readFlats_() {
       shiftedToFlatId: asString_(pickVal_(n, ["Shifted_To_Flat_ID", "shiftedToFlatId"])),
       shiftedToFlatName: asString_(pickVal_(n, ["Shifted_To_Flat_Name", "shiftedToFlatName"])),
       shiftedToPropertyName: asString_(pickVal_(n, ["Shifted_To_Property_Name", "shiftedToPropertyName"])),
+      leaveReason: asString_(pickVal_(n, ["Leave_Reason", "leaveReason"])),
     };
     attachUnmappedColumns_(flat, rows[i].raw, SHEET_HEADERS.Flat);
     list.push(flat);
@@ -3496,6 +3516,11 @@ function renterHistoryToFields_(r) {
     Aadhaar_Back_URL: String(r.aadhaarBackUrl || ""),
     Updated_At: now,
   };
+  if (r.leaveReason !== undefined || r.Leave_Reason !== undefined) {
+    fields.Leave_Reason = String(
+      r.leaveReason !== undefined ? r.leaveReason : (r.Leave_Reason || "")
+    ).trim();
+  }
 
   if (remainingBalance !== undefined) {
     fields.Remaining_Balance = remainingBalance;
@@ -3730,6 +3755,7 @@ function readRenterHistory_() {
       renterPhotoUrl: asString_(pickVal_(n, ["Renter_Photo_URL", "Renter_Photo_Drive_Link", "renterPhotoUrl"])),
       aadhaarFrontUrl: asString_(pickVal_(n, ["Aadhaar_Front_URL", "Aadhaar_Front_Drive_Link", "aadhaarFrontUrl"])),
       aadhaarBackUrl: asString_(pickVal_(n, ["Aadhaar_Back_URL", "Aadhaar_Back_Drive_Link", "aadhaarBackUrl"])),
+      leaveReason: asString_(pickVal_(n, ["Leave_Reason", "leaveReason"])),
     };
     list.push(rec);
   }
@@ -4242,7 +4268,139 @@ function syncRenterHistoryFromFlat_(flat) {
     if (flat.shiftedFromPropertyName !== undefined) record.shiftedFromPropertyName = flat.shiftedFromPropertyName;
     if (flat.shiftedDate !== undefined) record.shiftedDate = flat.shiftedDate;
   }
+  if (flat.leaveReason !== undefined) {
+    record.leaveReason = String(flat.leaveReason || "").trim();
+  }
   upsertRowDynamic_(SHEET_NAMES.RENTER, "ID", histId, renterHistoryToFields_(record));
+}
+
+function saveRenterLeaveReasonLocked_(body) {
+  var src = body && typeof body === "object" ? body : {};
+  var recObj = src.record && typeof src.record === "object" ? src.record : {};
+  var recordId = String(src.id || src.recordId || recObj.id || "").trim();
+  var rawUid = String(src.uniqueId || src.renterId || recObj.uniqueId || recObj.renterId || "").trim();
+  var normUid = normalizeUniqueId_(rawUid) || rawUid;
+  var flatId = String(src.flatId || recObj.flatId || "").trim();
+  var leaveReason = String(
+    src.leaveReason !== undefined
+      ? src.leaveReason
+      : (src.reason !== undefined ? src.reason : (recObj.leaveReason || ""))
+  ).trim();
+
+  if (!recordId && !normUid) {
+    return { ok: false, error: "Missing renter ID or Unique ID." };
+  }
+
+  var now = istIsoTimestamp_();
+  var renterSheet = getOrCreateSheet_(SHEET_NAMES.RENTER);
+  ensureSheetColumnsByHeader_(renterSheet, SHEET_HEADERS.Renter || []);
+  var headers = getFixedWritableHeaders_(renterSheet, SHEET_NAMES.RENTER);
+  var idColIdx = findHeaderIndex_(headers, "ID");
+  var uidColIdx = findHeaderIndex_(headers, "Unique ID");
+  var flatColIdx = findHeaderIndex_(headers, "Flat_ID");
+  var reasonColIdx = findHeaderIndex_(headers, "Leave_Reason");
+  var updatedAtColIdx = findHeaderIndex_(headers, "Updated_At");
+  var lastRow = renterSheet.getLastRow();
+  var totalCols = headers.length;
+  var updatedRows = 0;
+
+  if (lastRow >= 2 && totalCols > 0 && reasonColIdx !== -1) {
+    var allRows = renterSheet.getRange(2, 1, lastRow - 1, totalCols).getValues();
+    for (var i = 0; i < allRows.length; i++) {
+      var row = allRows[i];
+      if (isRowEmpty_(row)) continue;
+      var rowId = idColIdx !== -1 ? String(row[idColIdx] || "").trim() : "";
+      var rowUidRaw = uidColIdx !== -1 ? String(row[uidColIdx] || "").trim() : "";
+      var rowUid = normalizeUniqueId_(rowUidRaw) || rowUidRaw;
+      var rowFlatId = flatColIdx !== -1 ? String(row[flatColIdx] || "").trim() : "";
+
+      var matchesById = Boolean(recordId && rowId && rowId === recordId);
+      var matchesByUidAndFlat = Boolean(
+        normUid &&
+        rowUid &&
+        rowUid.toUpperCase() === normUid.toUpperCase() &&
+        (!flatId || !rowFlatId || rowFlatId === flatId)
+      );
+
+      if (matchesById || matchesByUidAndFlat) {
+        var sheetRowNum = i + 2;
+        renterSheet.getRange(sheetRowNum, reasonColIdx + 1).setValue(leaveReason);
+        if (updatedAtColIdx !== -1) {
+          renterSheet.getRange(sheetRowNum, updatedAtColIdx + 1).setValue(now);
+        }
+        updatedRows++;
+      }
+    }
+  }
+
+  var isLiveSynthetic =
+    recordId.indexOf("live_") === 0 || recordId.indexOf("active_") === 0;
+  var resolvedId =
+    recordId && !isLiveSynthetic
+      ? recordId
+      : (flatId && normUid
+          ? "hist_" + flatId + "_" + normUid
+          : (recordId || ("hist_" + Date.now())));
+
+  if (updatedRows === 0) {
+    var payloadRecord = {};
+    var k;
+    for (k in recObj) {
+      if (Object.prototype.hasOwnProperty.call(recObj, k)) {
+        payloadRecord[k] = recObj[k];
+      }
+    }
+    payloadRecord.id = resolvedId;
+    payloadRecord.uniqueId = normUid;
+    payloadRecord.renterId = normUid;
+    if (flatId) payloadRecord.flatId = flatId;
+    payloadRecord.leaveReason = leaveReason;
+    upsertRowFixed_(
+      SHEET_NAMES.RENTER,
+      "ID",
+      resolvedId,
+      renterHistoryToFields_(payloadRecord)
+    );
+    updatedRows = 1;
+  }
+
+  if (flatId) {
+    var flatSheet = getOrCreateSheet_(SHEET_NAMES.FLAT);
+    ensureSheetColumnsByHeader_(flatSheet, SHEET_HEADERS.Flat || []);
+    var flatHeaders = getFixedWritableHeaders_(flatSheet, SHEET_NAMES.FLAT);
+    var flatIdCol = findHeaderIndex_(flatHeaders, "ID");
+    var flatUidCol = findHeaderIndex_(flatHeaders, "Unique ID");
+    var flatReasonCol = findHeaderIndex_(flatHeaders, "Leave_Reason");
+    var flatUpdatedCol = findHeaderIndex_(flatHeaders, "Updated_At");
+    var flatLastRow = flatSheet.getLastRow();
+    if (flatLastRow >= 2 && flatIdCol !== -1 && flatReasonCol !== -1) {
+      var flatVals = flatSheet.getRange(2, 1, flatLastRow - 1, flatHeaders.length).getValues();
+      for (var j = 0; j < flatVals.length; j++) {
+        var fRow = flatVals[j];
+        if (isRowEmpty_(fRow)) continue;
+        var fId = String(fRow[flatIdCol] || "").trim();
+        if (fId !== flatId) continue;
+        var fUidRaw = flatUidCol !== -1 ? String(fRow[flatUidCol] || "").trim() : "";
+        var fUid = normalizeUniqueId_(fUidRaw) || fUidRaw;
+        if (!normUid || (fUid && fUid.toUpperCase() === normUid.toUpperCase()) || src.updateFlat === true) {
+          flatSheet.getRange(j + 2, flatReasonCol + 1).setValue(leaveReason);
+          if (flatUpdatedCol !== -1) {
+            flatSheet.getRange(j + 2, flatUpdatedCol + 1).setValue(now);
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    id: resolvedId,
+    uniqueId: normUid,
+    flatId: flatId,
+    leaveReason: leaveReason,
+    updatedRows: updatedRows,
+    savedToSheets: true,
+  };
 }
 
 function normalizeFlatName_(name) {
