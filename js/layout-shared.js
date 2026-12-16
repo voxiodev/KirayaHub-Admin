@@ -688,12 +688,26 @@ function renderGlobalSearchProfileModal() {
 }
 
 function buildReceiptWhatsAppItems(b) {
+  const closingBal = roundMoney(Number(b.closingBalance) || 0);
+  const isPaidInFull = closingBal === 0;
+  const hasUpi = hasConfiguredUpiId(b);
+  const statusShort =
+    closingBal > 0 ? "Balance Due" : closingBal < 0 ? "Advance Paid" : "Paid in Full";
   const statusText =
-    b.closingBalance > 0
-      ? `Pending ₹${formatINR(b.closingBalance)}`
-      : b.closingBalance < 0
-      ? `Advance ₹${formatINR(Math.abs(b.closingBalance))}`
+    closingBal > 0
+      ? `Pending ₹${formatINR(closingBal)}`
+      : closingBal < 0
+      ? `Advance ₹${formatINR(Math.abs(closingBal))}`
       : "Fully Paid (₹0 Due)";
+  const payableAmt = closingBal > 0 ? closingBal : roundMoney(Number(b.grandTotalBilled) || 0);
+  const upiPayUri = !isPaidInFull && hasUpi
+    ? buildUpiPaymentUri({
+        upiId: b.upiId || "",
+        upiName: b.upiDisplayName || b.propertyName || "Rent Payment",
+        amount: payableAmt > 0 ? payableAmt : 0,
+        note: `Rent ${b.flatName || ""} ${b.billingMonth || ""}`.trim(),
+      })
+    : "";
   const items = [
     {
       key: "header",
@@ -718,6 +732,18 @@ function buildReceiptWhatsAppItems(b) {
       label: "Tenant Name",
       preview: b.renterName || "—",
       line: `Tenant: ${b.renterName}`,
+    },
+    {
+      key: "accountStatus",
+      label: "Account Status",
+      preview: statusShort,
+      line: `Account Status: ${statusShort}`,
+    },
+    {
+      key: "paymentMode",
+      label: "Payment Mode",
+      preview: b.paymentMode || "—",
+      line: `Payment Mode: ${b.paymentMode || "—"}`,
     },
     {
       key: "baseRent",
@@ -772,15 +798,15 @@ function buildReceiptWhatsAppItems(b) {
     },
     {
       key: "amountPaid",
-      label: "Amount Paid & Mode",
-      preview: `₹${formatINR(b.totalAmountPaid)}${b.paymentMode ? ` (${b.paymentMode})` : ""}`,
-      line: `Paid: ₹${formatINR(b.totalAmountPaid)}${b.paymentMode ? ` (${b.paymentMode})` : ""}`,
+      label: "Amount Paid",
+      preview: `₹${formatINR(b.totalAmountPaid)}`,
+      line: `Paid: ₹${formatINR(b.totalAmountPaid)}`,
     },
     {
       key: "closingBalance",
-      label: "Closing Balance / Status",
+      label: "Amount Payable / Balance",
       preview: statusText,
-      line: `Status: ${statusText}`,
+      line: `Balance: ${statusText}`,
     },
     {
       key: "upiDetails",
@@ -789,6 +815,21 @@ function buildReceiptWhatsAppItems(b) {
       line: `Pay via UPI: ${b.upiId || "—"} (${b.upiDisplayName || b.propertyName})`,
     }
   );
+  if (!isPaidInFull) {
+    items.push({
+      key: "upiQr",
+      label: hasUpi ? "UPI QR Code" : "UPI QR Status",
+      preview: hasUpi ? "Scan to Pay QR" : "UPI ID Not Configured",
+      line: hasUpi ? `Pay via UPI Link: ${upiPayUri}` : "UPI QR: Not configured",
+    });
+  } else {
+    items.push({
+      key: "paidBadge",
+      label: "PAID Settlement Badge",
+      preview: "Paid in Full · ₹0 Due",
+      line: "Settlement: PAID (Paid in Full · ₹0 Due)",
+    });
+  }
   if (String(b.ownerPhone || "").trim()) {
     items.push({
       key: "ownerPhone",
@@ -1136,8 +1177,8 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
   const showHeaderSection = showHeaderBrand || showBillingDate || showPropertyFlat;
 
   const showTenantCol = allowKey("tenant");
-  const showStatusCol = allowKey("closingBalance");
-  const showPayModeCol = allowKey("amountPaid");
+  const showStatusCol = allowKey("accountStatus");
+  const showPayModeCol = allowKey("paymentMode");
   const summaryCols = [];
   if (showTenantCol) summaryCols.push("tenant");
   if (showStatusCol) summaryCols.push("status");
@@ -1148,10 +1189,11 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
   const showGrandTotal = allowKey("grandTotal");
   const showAmountPaid = allowKey("amountPaid");
   const showUpiSection = allowKey("upiDetails");
+  const showUpiQrBox = !isPaidInFull && allowKey("upiQr");
   const showOwnerPhone = allowKey("ownerPhone") && (!isFiltered || Boolean(String(b.ownerPhone || "").trim()));
-  const showPaidBadge = isPaidInFull && allowKey("closingBalance");
+  const showPaidBadge = isPaidInFull && allowKey("paidBadge");
   const showNotesLine = allowKey("notes") && (!isFiltered || Boolean(String(b.notes || "").trim()));
-  const showUpiQr = showUpiSection && !isPaidInFull && hasUpi;
+  const showUpiQr = showUpiQrBox && hasUpi;
   const qrImg = showUpiQr && qrDataUrl ? await loadImageFromDataUrl(qrDataUrl) : null;
   const issuedDate = b.billingDate
     ? formatDisplayDateDDMMYYYY(b.billingDate)
@@ -1268,7 +1310,7 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
   const showAmountPaidMini = !isFiltered ? hasPaidAmt : showAmountPaid;
   const showPaidSummaryLine = showGrandTotalMini || showAmountPaidMini;
   const showLeftCol = allChargeRows.length > 0 || showTotalAmountBox || showPaidSummaryLine;
-  const showRightCol = showPaidBadge || showUpiSection || showOwnerPhone;
+  const showRightCol = showPaidBadge || showUpiQrBox || showUpiSection || showOwnerPhone;
   const showTicketSection = showLeftCol || showRightCol;
 
   const LEFT_COL_W =
@@ -1296,8 +1338,8 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
 
   let rightBodyH = 0;
   if (showPaidBadge) rightBodyH = 202;
-  else if (showUpiSection && hasUpi) rightBodyH = 280;
-  else if (showUpiSection && !hasUpi) rightBodyH = 176;
+  else if (showUpiQrBox && hasUpi) rightBodyH = 280;
+  else if (showUpiQrBox && !hasUpi) rightBodyH = 176;
   else rightBodyH = 4;
   const rightMetaCount = (showUpiSection ? 2 : 0) + (showOwnerPhone ? 1 : 0);
   const rightMetaH = rightMetaCount * 20 + (rightMetaCount > 0 ? 12 : 0);
@@ -1722,7 +1764,7 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
         if (showAmountPaidMini) {
           ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
           ctx.fillStyle = "#15803d";
-          const paidStr = `Amount Paid: ₹${formatINR(b.totalAmountPaid)}${isFiltered && b.paymentMode ? ` (${b.paymentMode})` : ""}`;
+          const paidStr = `Amount Paid: ₹${formatINR(b.totalAmountPaid)}${showPayModeCol && isFiltered && b.paymentMode ? ` (${b.paymentMode})` : ""}`;
           if (showGrandTotalMini) {
             ctx.textAlign = "right";
             ctx.fillText(paidStr, leftPad + rowW - 6, ly + 14);
@@ -1782,7 +1824,7 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
         ctx.font = "700 12px system-ui, -apple-system, sans-serif";
         ctx.fillText("Paid in Full · ₹0 Due", rCenterX, by + 118);
         ry = by + bh + 22;
-      } else if (showUpiSection && hasUpi) {
+      } else if (showUpiQrBox && hasUpi) {
         ctx.fillStyle = "#0f172a";
         ctx.font = "900 14.5px system-ui, -apple-system, sans-serif";
         ctx.fillText("SCAN TO PAY", rCenterX, ry);
@@ -1855,7 +1897,7 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
           ctx.fillText("UPI QR Ready", rCenterX, qrY + qrFrameS / 2);
         }
         ry = qrY + qrFrameS + 20;
-      } else if (showUpiSection && !hasUpi) {
+      } else if (showUpiQrBox && !hasUpi) {
         ctx.fillStyle = "#475569";
         ctx.font = "800 13.5px system-ui, -apple-system, sans-serif";
         ctx.fillText("UPI QR UNAVAILABLE", rCenterX, ry + 10);
@@ -1997,7 +2039,7 @@ async function renderSelectedReceiptImageFile(b, selectedMap, qrDataUrl) {
     ? new Set(allItems.filter((item) => selectedMap[item.key] !== false).map((item) => item.key))
     : null;
   const resolvedQr =
-    !selectedKeys || selectedKeys.has("upiDetails")
+    !selectedKeys || selectedKeys.has("upiQr")
       ? (await ensureReceiptQrDataUrl(b)) || qrDataUrl || ""
       : "";
   const canvas = await renderVisualReceiptCanvas(b, resolvedQr, { selectedKeys });
@@ -2089,7 +2131,11 @@ function renderReceiptModal() {
     return state.receiptWhatsAppSelected[k] !== false;
   };
   const showModalHeaderAny = waAllow("header") || waAllow("billingDate") || waAllow("propertyFlat");
-  const showModalSummaryAny = waAllow("tenant") || waAllow("closingBalance") || waAllow("amountPaid");
+  const modalSummaryColsCount =
+    (waAllow("tenant") ? 1 : 0) + (waAllow("accountStatus") ? 1 : 0) + (waAllow("paymentMode") ? 1 : 0);
+  const showModalSummaryAny = modalSummaryColsCount > 0;
+  const modalSummaryColsClass =
+    modalSummaryColsCount === 1 ? " kh-wa-cols-1" : modalSummaryColsCount === 2 ? " kh-wa-cols-2" : "";
   const showModalLeftAny =
     waAllow("baseRent") ||
     waAllow("electricity") ||
@@ -2100,7 +2146,10 @@ function renderReceiptModal() {
     waAllow("grandTotal") ||
     (waAllow("amountPaid") && roundMoney(Number(bill.totalAmountPaid) || 0) > 0);
   const showModalRightAny =
-    (isPaidInFull && waAllow("closingBalance")) || waAllow("upiDetails") || waAllow("ownerPhone");
+    (isPaidInFull && waAllow("paidBadge")) ||
+    (!isPaidInFull && waAllow("upiQr")) ||
+    waAllow("upiDetails") ||
+    waAllow("ownerPhone");
   const modalBreakdownText =
     !waHasExplicitDeselection || (waAllow("grandTotal") && waAllow("amountPaid"))
       ? breakdownPillText
@@ -2149,7 +2198,7 @@ function renderReceiptModal() {
         <div class="kh-receipt-scroll-body max-h-[68vh] overflow-y-auto">
           <div class="kh-rv-body-wrap">
             <!-- Floating 3-Column Tenant / Status / Payment Mode Card -->
-            <div class="kh-rv-summary-card"${showModalSummaryAny ? "" : ' style="display:none;"'}>
+            <div class="kh-rv-summary-card${modalSummaryColsClass}"${showModalSummaryAny ? "" : ' style="display:none;"'}>
               <div class="kh-rv-summary-cell"${waHideStyle("tenant")}>
                 <div class="kh-rv-avatar-ico">${iconHtml("user", "h-5 w-5")}</div>
                 <div class="min-w-0">
@@ -2157,14 +2206,14 @@ function renderReceiptModal() {
                   <div class="kh-rv-val truncate" data-testid="receipt-tenant-name">${esc(bill.renterName)}</div>
                 </div>
               </div>
-              <div class="kh-rv-summary-cell"${waHideStyle("closingBalance")}>
+              <div class="kh-rv-summary-cell"${waHideStyle("accountStatus")}>
                 <div class="${statusIconClass}">${iconHtml(bill.closingBalance > 0 ? "alert-circle" : "check-circle-2", "h-5 w-5")}</div>
                 <div class="min-w-0">
                   <div class="kh-rv-lbl">Account Status:</div>
                   <div><span class="${statusBadgeClass}" data-testid="receipt-account-status">${esc(statusMeta.short)}</span></div>
                 </div>
               </div>
-              <div class="kh-rv-summary-cell"${waHideStyle("amountPaid")}>
+              <div class="kh-rv-summary-cell"${waHideStyle("paymentMode")}>
                 <div class="kh-rv-wallet-ico">${iconHtml("wallet", "h-5 w-5")}</div>
                 <div class="min-w-0">
                   <div class="kh-rv-lbl">Payment Mode:</div>
@@ -2300,11 +2349,11 @@ function renderReceiptModal() {
                   ${
                     isPaidInFull
                       ? `
-                        <div class="space-y-1 pt-1"${waHideStyle("closingBalance")}>
+                        <div class="space-y-1 pt-1"${waHideStyle("paidBadge")}>
                           <div class="text-xs font-extrabold uppercase tracking-wider" style="color:#15803d !important;">Payment Settled</div>
                           <div class="text-[11px]" style="color:#64748b !important;">No further payment required</div>
                         </div>
-                        <div class="kh-receipt-paid-badge flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-emerald-600 bg-emerald-50 px-7 py-6 my-2" style="${waAllow("closingBalance") ? "background:#f0fdf4 !important;border-color:#16a34a !important;color:#15803d !important;" : "display:none !important;"}" data-testid="receipt-paid-badge">
+                        <div class="kh-receipt-paid-badge flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-emerald-600 bg-emerald-50 px-7 py-6 my-2" style="${waAllow("paidBadge") ? "background:#f0fdf4 !important;border-color:#16a34a !important;color:#15803d !important;" : "display:none !important;"}" data-testid="receipt-paid-badge">
                           <div class="inline-flex h-11 w-11 items-center justify-center rounded-full text-white" style="background:#16a34a !important;">
                             ${iconHtml("check", "h-6 w-6")}
                           </div>
@@ -2314,11 +2363,11 @@ function renderReceiptModal() {
                       `
                       : hasUpi
                       ? `
-                        <div class="space-y-1"${waHideStyle("upiDetails")}>
+                        <div class="space-y-1"${waHideStyle("upiQr")}>
                           <div class="text-xs font-black uppercase tracking-wide leading-snug" style="color:#0f172a !important;">Scan to Pay<br/>Instantly Via</div>
                           <div class="pt-0.5">${renderUpiWordmarkSvg("h-7")}</div>
                         </div>
-                        <div class="kh-rv-qr-frame my-1"${waHideStyle("upiDetails")}>
+                        <div class="kh-rv-qr-frame my-1"${waHideStyle("upiQr")}>
                           <span class="kh-rv-qr-corner kh-rv-qr-tl"></span>
                           <span class="kh-rv-qr-corner kh-rv-qr-tr"></span>
                           <span class="kh-rv-qr-corner kh-rv-qr-bl"></span>
@@ -2333,11 +2382,11 @@ function renderReceiptModal() {
                         </div>
                       `
                       : `
-                        <div class="space-y-1 pt-1"${waHideStyle("upiDetails")}>
+                        <div class="space-y-1 pt-1"${waHideStyle("upiQr")}>
                           <div class="text-xs font-extrabold uppercase tracking-wide" style="color:#475569 !important;">UPI QR Unavailable</div>
                           <div class="text-[11px]" style="color:#64748b !important;">No UPI ID set for this property</div>
                         </div>
-                        <div class="w-full rounded-xl border border-dashed px-4 py-5 text-center space-y-1.5 my-2" style="${waAllow("upiDetails") ? "background:#f8fafc !important;border-color:#cbd5e1 !important;" : "display:none !important;"}" data-testid="receipt-upi-not-configured">
+                        <div class="w-full rounded-xl border border-dashed px-4 py-5 text-center space-y-1.5 my-2" style="${waAllow("upiQr") ? "background:#f8fafc !important;border-color:#cbd5e1 !important;" : "display:none !important;"}" data-testid="receipt-upi-not-configured">
                           <div class="inline-flex h-9 w-9 items-center justify-center rounded-full mx-auto" style="background:#e2e8f0 !important;color:#475569 !important;">
                             ${iconHtml("qr-code", "h-4 w-4")}
                           </div>

@@ -4579,6 +4579,14 @@ html[data-theme="dark"] body[data-page="home"] {
 .kh-receipt-sheet .kh-rv-left-col.kh-wa-no-divider::after {
   display: none !important;
 }
+.kh-receipt-sheet .kh-rv-summary-card.kh-wa-cols-1 {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+@media (min-width: 700px) {
+  .kh-receipt-sheet .kh-rv-summary-card.kh-wa-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
 .kh-receipt-sheet .kh-receipt-footer,
 .kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-receipt-footer,
 .kh-app-shell[data-theme="light"] .kh-receipt-sheet .kh-receipt-footer {

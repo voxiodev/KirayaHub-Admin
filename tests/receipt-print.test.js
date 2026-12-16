@@ -358,7 +358,8 @@ test("receipt modal, Share Image, and PDF Download share the teal-banner voucher
   // Modal renders the building illustration, stacked title, ribbon amount card, itemized icons, UPI wordmark, top-right close button, and 3 bottom icon buttons
   const modalIdx = layout.indexOf("function renderReceiptModal()");
   assert.ok(modalIdx > 0, "renderReceiptModal should exist");
-  const modalBody = layout.slice(modalIdx, modalIdx + 24000);
+  const modalEndIdx = layout.indexOf("async function openReceiptModal(", modalIdx);
+  const modalBody = layout.slice(modalIdx, modalEndIdx > modalIdx ? modalEndIdx : modalIdx + 30000);
   assert.match(modalBody, /renderReceiptBuildingSvg\(\)/);
   assert.match(modalBody, /Monthly Rent/);
   assert.match(modalBody, /Statement/);
@@ -563,6 +564,8 @@ test("renderSelectedReceiptImageFile excludes unchecked items and matches WhatsA
     billingDate: false,
     propertyFlat: false,
     tenant: false,
+    accountStatus: false,
+    paymentMode: false,
     baseRent: true,
     electricity: true,
     pngGas: false,
@@ -573,6 +576,7 @@ test("renderSelectedReceiptImageFile excludes unchecked items and matches WhatsA
     amountPaid: false,
     closingBalance: false,
     upiDetails: false,
+    upiQr: false,
     ownerPhone: false,
     notes: false,
   };
@@ -598,6 +602,7 @@ test("renderSelectedReceiptImageFile excludes unchecked items and matches WhatsA
   assert.doesNotMatch(joined1, /Account Status:/);
   assert.doesNotMatch(joined1, /PAYABLE NOW/);
   assert.doesNotMatch(joined1, /Amount Paid:/);
+  assert.doesNotMatch(joined1, /SCAN TO PAY/);
   assert.doesNotMatch(joined1, /owner@okaxis/);
   assert.doesNotMatch(joined1, /9876543210/);
   assert.doesNotMatch(joined1, /Pay before 5th/);
@@ -654,6 +659,8 @@ test("renderReceiptModal hides unchecked items in live DOM preview while WhatsAp
       billingDate: false,
       propertyFlat: false,
       tenant: true,
+      accountStatus: false,
+      paymentMode: false,
       baseRent: true,
       electricity: true,
       pngGas: false,
@@ -664,6 +671,7 @@ test("renderReceiptModal hides unchecked items in live DOM preview while WhatsAp
       amountPaid: false,
       closingBalance: false,
       upiDetails: false,
+      upiQr: false,
       ownerPhone: false,
       notes: false,
     },
@@ -679,6 +687,95 @@ test("renderReceiptModal hides unchecked items in live DOM preview while WhatsAp
   assert.match(html, /<div class="kh-rv-summary-cell">[\s\S]{0,400}Aarav Sharma/);
   assert.match(html, /<div class="kh-receipt-right-col kh-rv-right-col" style="display:none;">/);
 });
+
+test("Account Status, Payment Mode, and UPI QR Code (or Paid Badge) are independently selectable in WhatsApp text, preview, and PNG image", async () => {
+  const bill = {
+    id: "bill_independent_01",
+    propertyName: "Sunrise Heights",
+    flatName: "Flat 302",
+    renterName: "Aarav Sharma",
+    billingMonth: "April 2026",
+    billingMonthKey: "2026-04",
+    billingDate: "2026-04-05",
+    paymentMode: "Cash",
+    baseRent: 14500,
+    electricity: { prevReading: 1200, currentReading: 1280, units: 80, ratePerUnit: 8, additionalCharge: 0, charge: 640 },
+    pngGas: { prevReading: 0, currentReading: 0, units: 0, ratePerUnit: 0, additionalCharge: 0, charge: 0 },
+    water: { prevReading: 0, currentReading: 0, units: 0, ratePerUnit: 0, additionalCharge: 0, charge: 0 },
+    netAdditional: 0,
+    carryForwardAmount: 0,
+    grandTotalBilled: 15140,
+    totalAmountPaid: 10000,
+    closingBalance: 5140,
+    upiId: "owner@okaxis",
+    upiDisplayName: "Sunrise Owner",
+    ownerPhone: "9876543210",
+  };
+
+  const onlyThreeMap = {
+    header: false,
+    billingDate: false,
+    propertyFlat: false,
+    tenant: false,
+    accountStatus: true,
+    paymentMode: true,
+    baseRent: false,
+    electricity: false,
+    pngGas: false,
+    water: false,
+    grandTotal: false,
+    amountPaid: false,
+    closingBalance: false,
+    upiDetails: false,
+    upiQr: true,
+    ownerPhone: false,
+    notes: false,
+  };
+
+  const { ctx, drawnTexts } = loadLayoutContext({
+    receiptBill: bill,
+    receiptWhatsAppMenuOpen: true,
+    receiptWhatsAppSelected: onlyThreeMap,
+  });
+
+  const waKeys = ctx.buildReceiptWhatsAppItems(bill).map((i) => i.key);
+  assert.ok(waKeys.includes("accountStatus"));
+  assert.ok(waKeys.includes("paymentMode"));
+  assert.ok(waKeys.includes("upiQr"));
+
+  const msg = ctx.buildSelectedWhatsAppMessage(bill, onlyThreeMap);
+  assert.match(msg, /Account Status: Balance Due/);
+  assert.match(msg, /Payment Mode: Cash/);
+  assert.match(msg, /Pay via UPI Link: upi:\/\/pay\?pa=owner@okaxis/);
+  assert.doesNotMatch(msg, /Tenant:/);
+  assert.doesNotMatch(msg, /Base Rent:/);
+
+  const html = ctx.renderReceiptModal();
+  assert.match(html, /class="kh-rv-summary-card kh-wa-cols-2"/);
+  assert.match(html, /<div class="kh-rv-summary-cell" style="display:none;">[\s\S]{0,300}Tenant:/);
+  assert.match(html, /<div class="kh-rv-summary-cell">[\s\S]{0,300}Account Status:/);
+  assert.match(html, /<div class="kh-rv-summary-cell">[\s\S]{0,300}Payment Mode:/);
+  assert.match(html, /<div class="kh-rv-ribbon-stage" style="display:none;">/);
+  assert.match(html, /<div class="kh-rv-qr-frame my-1">/);
+  assert.match(html, /<div class="kh-rv-payee-row" style="display:none;">[\s\S]{0,200}Payee:/);
+
+  const res = await ctx.renderSelectedReceiptImageFile(bill, onlyThreeMap, "");
+  assert.deepEqual(res.includedKeys, ["accountStatus", "paymentMode", "upiQr"]);
+  const canvasText = drawnTexts.join("\n");
+  assert.match(canvasText, /Account Status:/);
+  assert.match(canvasText, /Payment Mode:/);
+  assert.match(canvasText, /SCAN TO PAY/);
+  assert.doesNotMatch(canvasText, /TENANT:/);
+  assert.doesNotMatch(canvasText, /PAYABLE NOW/);
+  assert.doesNotMatch(canvasText, /Payee/);
+
+  // Paid-in-full bill exposes paidBadge instead of upiQr
+  const paidBill = { ...bill, totalAmountPaid: 15140, closingBalance: 0 };
+  const paidKeys = ctx.buildReceiptWhatsAppItems(paidBill).map((i) => i.key);
+  assert.ok(paidKeys.includes("paidBadge"));
+  assert.ok(!paidKeys.includes("upiQr"));
+});
+
 
 
 
