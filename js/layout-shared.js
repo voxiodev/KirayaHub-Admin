@@ -3393,7 +3393,9 @@ function renderApp() {
         landSubTab:
           state.landFd?.activeTab === "fd"
             ? state.landFd?.fdSubTab || ""
-            : state.landFd?.ledgerSubTab || "",
+            : state.landFd?.landView === "detail"
+            ? `detail:${state.landFd?.selectedPlotId || ""}`
+            : state.landFd?.landView || "dashboard",
         profileSubPage: state.profileSubPage || "main",
       })
     : (inlineViewKey || page);

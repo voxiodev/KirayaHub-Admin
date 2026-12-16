@@ -1,651 +1,722 @@
 /* ============================================================================
- * KIRAYAHUB SITE 2 — LAND RECORDS (KHYAT) & FIXED DEPOSIT (FD) PAGE (land.html)
+ * KIRAYAHUB SITE 2 — LAND RECORD & FIXED DEPOSIT (FD) PAGE (land.html)
  * ========================================================================== */
 "use strict";
 
-function getFilteredLandPlotsForAllotment() {
-  const lfd = state.landFd;
-  const d = lfd.allotmentDraft;
-  const q = String(d.plotSearch || "").trim().toLowerCase();
-  const sf = String(d.plotStatusFilter || "all");
-  const allottedSet = new Set();
-  for (const a of lfd.allotments || []) {
-    if (lfd.editingAllotmentId && a.id === lfd.editingAllotmentId) continue;
-    for (const pid of a.allottedPlotIds || []) allottedSet.add(pid);
+function getLandStatusBadgeStyle(statusType) {
+  switch (String(statusType || "")) {
+    case "Paid":
+    case "Settled":
+      return "bg-emerald-100 text-emerald-800 border-emerald-300";
+    case "Due":
+      return "bg-rose-100 text-rose-800 border-rose-300";
+    case "Advance":
+      return "bg-sky-100 text-sky-800 border-sky-300";
+    case "No Receipt":
+      return "bg-amber-100 text-amber-800 border-amber-300";
+    default:
+      return "bg-slate-100 text-slate-700 border-slate-300";
   }
-  return (lfd.plots || []).filter((p) => {
-    const isAllotted = allottedSet.has(p.id) || p.status === "Allotted";
-    if (sf === "available" && isAllotted) return false;
-    if (sf === "allotted" && !isAllotted) return false;
-    if (!q) return true;
-    return [p.placeMauza, p.khataNo, p.keshraNo, p.originalOwner, p.jamabandiNo]
-      .some((v) => String(v || "").toLowerCase().includes(q));
-  });
 }
 
-function renderAllotmentPlotPickerHtml() {
-  const lfd = state.landFd;
-  const d = lfd.allotmentDraft;
-  const selectedSet = new Set(d.selectedPlotIds || []);
-  const filtered = getFilteredLandPlotsForAllotment();
-  if (filtered.length === 0) {
-    return `<div class="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-center text-xs text-slate-500">No entered land plots match the current search or filter. Add plots first using "+ Add Land / Plot".</div>`;
-  }
-  const allottedPartnerByPlot = new Map();
-  for (const a of lfd.allotments || []) {
-    for (const pid of a.allottedPlotIds || []) {
-      allottedPartnerByPlot.set(pid, a.partnerName || "Partner");
-    }
-  }
-  return filtered
-    .map((p) => {
-      const isChecked = selectedSet.has(p.id);
-      const ownerPartner = allottedPartnerByPlot.get(p.id);
-      const isAllotted = Boolean(ownerPartner) || p.status === "Allotted";
-      const totalVal = computeLandPlotTotalValue(p.katha, p.ratePerKatha, p.plotTotalValue);
-      const dec = Number(p.surveyDecimal) > 0 ? Number(p.surveyDecimal) : Number(p.originalDecimal) || 0;
-      return `
-        <button type="button" data-lfd-toggle-plot="${esc(p.id)}" data-testid="lfd-plot-pick-${esc(p.id)}" class="w-full text-left rounded-xl border p-3 transition cursor-pointer flex items-start justify-between gap-3 ${isChecked ? "border-blue-600 bg-blue-50/90 ring-2 ring-blue-500/25" : "border-slate-200 bg-white hover:border-blue-300"}">
-          <div class="flex items-start gap-2.5 min-w-0">
-            <span class="mt-0.5 h-5 w-5 rounded-md border flex items-center justify-center shrink-0 ${isChecked ? "bg-blue-600 border-blue-600 text-white" : "border-slate-300 bg-white text-transparent"}">
-              ${iconHtml("check", "h-3.5 w-3.5")}
-            </span>
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-xs font-extrabold text-slate-900">${esc(p.placeMauza || "Unnamed Mauza")}</span>
-                <span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono font-bold text-slate-700">Khata ${esc(p.khataNo || "-")} · Keshra ${esc(p.keshraNo || "-")}</span>
-                <span class="rounded px-1.5 py-0.5 text-[10px] font-bold ${isAllotted ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${isAllotted ? (ownerPartner ? `Allotted (${esc(ownerPartner)})` : "Allotted") : "Available"}</span>
-              </div>
-              <div class="text-[11px] text-slate-600 mt-0.5">Original Owner: <span class="font-semibold text-slate-800">${esc(p.originalOwner || "-")}</span></div>
-            </div>
-          </div>
-          <div class="text-right shrink-0">
-            <div class="text-xs font-mono font-extrabold text-slate-900">${roundMoney2(p.katha)} Katha · ${roundMoney2(dec)} Dec</div>
-            <div class="text-[11px] font-mono font-bold text-blue-700">₹${formatINR(totalVal)} <span class="text-slate-400 font-normal">(@₹${formatINR(p.ratePerKatha)}/K)</span></div>
-          </div>
-        </button>`;
-    })
-    .join("");
-}
-
-function renderAllotmentLiveBadgesHtml() {
-  const lfd = state.landFd;
-  const d = lfd.allotmentDraft;
-  const calc = computeLandAllotmentTotals({
-    plots: lfd.plots,
-    selectedPlotIds: d.selectedPlotIds,
-    rateMode: d.rateMode,
-    customRatePerKatha: d.customRatePerKatha,
-    customTotalLandValue: d.customTotalLandValue,
-    totalPaid: d.totalPaid,
-    totalAdjusted: d.totalAdjusted,
+function renderLandLiveBillBalancePreviewHtml(areaDecimal, ratePerDecimal, billDraft) {
+  const calc = computeLandReceiptSnapshot({
+    areaDecimal,
+    ratePerDecimal,
+    amountPaid: billDraft?.amountPaid ?? 0,
+    paymentStatus: billDraft?.paymentStatus || "Paid",
   });
-  const stCls =
-    calc.settlementStatus === "Paid"
-      ? "bg-emerald-600 text-white"
-      : calc.settlementStatus === "Partial"
-      ? "bg-amber-500 text-slate-950"
-      : "bg-rose-600 text-white";
+  let balanceLine = `<span class="font-extrabold text-emerald-700">Paid in Full · Balance ₹0</span>`;
+  if (calc.balanceType === "Due") {
+    balanceLine = `<span class="font-extrabold text-rose-700">Due Balance: ₹${formatINR(calc.dueAmount)}</span>`;
+  } else if (calc.balanceType === "Advance") {
+    balanceLine = `<span class="font-extrabold text-sky-700">Advance Paid: ₹${formatINR(calc.advanceAmount)}</span>`;
+  }
   return `
-    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-      <div class="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">SELECTED PLOTS</div>
-        <div class="text-lg font-extrabold font-mono text-slate-900 mt-0.5">${calc.selectedCount} Plot${calc.selectedCount === 1 ? "" : "s"}</div>
+    <div class="flex flex-wrap items-center justify-between gap-3 font-mono tabular-nums text-xs">
+      <div class="flex flex-wrap items-center gap-4">
+        <span>Total Bill: <strong class="text-slate-900">₹${formatINR(calc.totalBillAmount)}</strong></span>
+        <span>Amount Paid: <strong class="text-slate-900">₹${formatINR(calc.amountPaid)}</strong></span>
       </div>
-      <div class="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">TOTAL ALLOTTED LAND</div>
-        <div class="text-sm font-extrabold font-mono text-slate-900 mt-1">${calc.totalKatha} Katha · ${calc.totalDecimal} Dec</div>
-      </div>
-      <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">TOTAL LAND VALUE (₹)</div>
-        <div class="text-lg font-extrabold font-mono text-emerald-800 mt-0.5">₹${formatINR(calc.totalLandValue)}</div>
-      </div>
-      <div class="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-700">NET SETTLED (PAID+ADJ)</div>
-        <div class="text-lg font-extrabold font-mono text-sky-800 mt-0.5">₹${formatINR(calc.netSettled)}</div>
-      </div>
-      <div class="col-span-2 sm:col-span-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">TOTAL BALANCE &amp; STATUS</div>
-        <div class="flex items-center justify-between gap-2 mt-0.5">
-          <span class="text-base font-extrabold font-mono text-slate-900">₹${formatINR(calc.balanceAmount)}</span>
-          <span class="rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${stCls}">${esc(calc.settlementStatus)}</span>
-        </div>
-      </div>
+      <div>${balanceLine}</div>
     </div>`;
 }
 
-function renderLandLedgerContentHtml() {
+function renderLandDashboardViewHtml() {
   const lfd = state.landFd;
-  const sub = lfd.ledgerSubTab || "partner";
-  const q = String(lfd.ledgerSearch || "").trim().toLowerCase();
-  const filterVal = String(lfd.ledgerFilter || "all");
-  const plots = lfd.plots || [];
-  const partners = lfd.partners || [];
-  const allotments = lfd.allotments || [];
+  const plots = Array.isArray(lfd.plots) ? lfd.plots : [];
+  const receipts = Array.isArray(lfd.receipts) ? lfd.receipts : [];
+  const formerCount = Array.isArray(lfd.formerBataidars) ? lfd.formerBataidars.length : 0;
 
-  const allottedPartnerMap = new Map();
-  for (const a of allotments) {
-    for (const pid of a.allottedPlotIds || []) {
-      allottedPartnerMap.set(pid, a.partnerName || "Partner");
-    }
-  }
-
-  const matchesQuery = (fields) => {
-    if (!q) return true;
-    return fields.some((f) => String(f || "").toLowerCase().includes(q));
-  };
-
-  if (sub === "partner") {
-    const filteredAllotments = allotments.filter((a) => {
-      if (filterVal.startsWith("partner:") && a.partnerId !== filterVal.slice(8)) return false;
-      if (filterVal.startsWith("status:") && a.settlementStatus.toLowerCase() !== filterVal.slice(7)) return false;
-      return matchesQuery([a.partnerName, a.allottedPlotSummary, a.cropSeason, a.bataiLeaseMode, a.settlementStatus, a.notes]);
-    });
-    if (filteredAllotments.length === 0) {
-      return `<div class="kh-lfd-card rounded-2xl p-8 text-center text-xs text-slate-500">No partner land allotments match your filter yet. Use <strong>"Allot Land to Partner"</strong> above to create one.</div>`;
-    }
-    return `
-      <div class="space-y-3">
-        ${filteredAllotments
-          .map((a) => {
-            const partner = partners.find((p) => p.id === a.partnerId);
-            const stBadge =
-              a.settlementStatus === "Paid"
-                ? "bg-emerald-100 text-emerald-800 border-emerald-200"
-                : a.settlementStatus === "Partial"
-                ? "bg-amber-100 text-amber-800 border-amber-200"
-                : "bg-rose-100 text-rose-800 border-rose-200";
-            return `
-              <div class="kh-lfd-card rounded-2xl p-4 space-y-3" data-testid="lfd-allotment-row-${esc(a.id)}">
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <h4 class="text-sm font-extrabold text-slate-900">${esc(a.partnerName || "Partner")}</h4>
-                      <span class="rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${stBadge}">${esc(a.settlementStatus)}</span>
-                      <span class="rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 text-[10px] font-bold text-blue-800">${esc(a.cropSeason || "Kharif")} · ${esc(a.bataiLeaseMode || "50-50 Batai")}</span>
-                    </div>
-                    <div class="text-xs text-slate-600 mt-1">
-                      ${partner?.mobileNumber ? `Mobile: <span class="font-mono font-semibold">${esc(partner.mobileNumber)}</span> · ` : ""}
-                      Date: <span class="font-mono">${esc(formatDisplayDateDDMMYYYY(a.allotmentDate) || "-")}</span> · Plots: <span class="font-semibold text-slate-800">${esc(a.allottedPlotSummary || `${(a.allottedPlotIds || []).length} Plot(s)`)}</span>
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" data-lfd-edit-allotment="${esc(a.id)}" class="h-8 px-3 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-700 inline-flex items-center gap-1 cursor-pointer">${iconHtml("pencil", "h-3.5 w-3.5")}<span>Edit</span></button>
-                    <button type="button" data-lfd-delete-allotment="${esc(a.id)}" class="h-8 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-700 inline-flex items-center cursor-pointer">${iconHtml("trash-2", "h-3.5 w-3.5")}</button>
-                  </div>
-                </div>
-                <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
-                  <div class="kh-lfd-subcard rounded-xl px-3 py-2"><div class="text-[10px] font-bold text-slate-500">TOTAL LAND</div><div class="font-mono font-extrabold text-slate-900 mt-0.5">${roundMoney2(a.totalKatha)}K · ${roundMoney2(a.totalDecimal)}D</div></div>
-                  <div class="kh-lfd-subcard rounded-xl px-3 py-2"><div class="text-[10px] font-bold text-slate-500">TOTAL VALUE</div><div class="font-mono font-extrabold text-slate-900 mt-0.5">₹${formatINR(a.totalLandValue)}</div></div>
-                  <div class="kh-lfd-subcard rounded-xl px-3 py-2"><div class="text-[10px] font-bold text-slate-500">PAID + ADJ</div><div class="font-mono font-extrabold text-emerald-700 mt-0.5">₹${formatINR(a.netSettled)}</div></div>
-                  <div class="kh-lfd-subcard rounded-xl px-3 py-2"><div class="text-[10px] font-bold text-slate-500">BALANCE DUE</div><div class="font-mono font-extrabold text-rose-700 mt-0.5">₹${formatINR(a.balanceAmount)}</div></div>
-                  <div class="kh-lfd-subcard rounded-xl px-3 py-2"><div class="text-[10px] font-bold text-slate-500">HARVEST GROSS</div><div class="font-mono font-bold text-slate-800 mt-0.5">₹${formatINR(a.harvestGross)}</div></div>
-                  <div class="kh-lfd-subcard rounded-xl px-3 py-2"><div class="text-[10px] font-bold text-slate-500">OWNER SHARE</div><div class="font-mono font-extrabold text-indigo-700 mt-0.5">₹${formatINR(a.ownerNetShare)}</div></div>
-                </div>
-                ${a.notes ? `<div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">Notes: ${esc(a.notes)}</div>` : ""}
-              </div>`;
-          })
-          .join("")}
-      </div>`;
-  }
-
-  if (sub === "plots") {
-    const filteredPlots = plots.filter((p) => {
-      const isAllotted = allottedPartnerMap.has(p.id) || p.status === "Allotted";
-      if (filterVal === "status:available" && isAllotted) return false;
-      if (filterVal === "status:allotted" && !isAllotted) return false;
-      if (filterVal.startsWith("partner:")) {
-        const pObj = partners.find((pt) => pt.id === filterVal.slice(8));
-        if (pObj && allottedPartnerMap.get(p.id) !== pObj.partnerName) return false;
-      }
-      return matchesQuery([p.placeMauza, p.khataNo, p.keshraNo, p.originalOwner, p.jamabandiNo, p.mutationStatus, allottedPartnerMap.get(p.id)]);
-    });
-    if (filteredPlots.length === 0) {
-      return `<div class="kh-lfd-card rounded-2xl p-8 text-center text-xs text-slate-500">No entered plots match your filter. Use <strong>"+ Add Land / Plot"</strong> to enter plot records.</div>`;
-    }
-    return `
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        ${filteredPlots
-          .map((p) => {
-            const partnerName = allottedPartnerMap.get(p.id) || "";
-            const isAllotted = Boolean(partnerName) || p.status === "Allotted";
-            const totalVal = computeLandPlotTotalValue(p.katha, p.ratePerKatha, p.plotTotalValue);
-            const docLinks = [
-              { label: "Kewala", url: p.kewalaLink },
-              { label: "Khatiyan", url: p.khatiyanLink },
-              { label: "Malguzari", url: p.malguzariLink },
-              { label: "Plot Map", url: p.plotMapLink },
-            ].filter((dl) => String(dl.url || "").trim());
-            return `
-              <div class="kh-lfd-card rounded-2xl p-4 space-y-2.5" data-testid="lfd-plot-row-${esc(p.id)}">
-                <div class="flex items-start justify-between gap-2">
-                  <div>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <h4 class="text-sm font-extrabold text-slate-900">${esc(p.placeMauza || "Unnamed Mauza")}</h4>
-                      <span class="rounded-md px-2 py-0.5 text-[10px] font-extrabold ${isAllotted ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${isAllotted ? (partnerName ? `Allotted: ${esc(partnerName)}` : "Allotted") : "Available"}</span>
-                    </div>
-                    <div class="text-xs text-slate-600 mt-0.5">Original Owner: <span class="font-bold text-slate-900">${esc(p.originalOwner || "-")}</span></div>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" data-lfd-edit-plot="${esc(p.id)}" class="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer">${iconHtml("pencil", "h-3.5 w-3.5")}<span>Edit</span></button>
-                    <button type="button" data-lfd-delete-plot="${esc(p.id)}" class="h-8 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-700 inline-flex items-center cursor-pointer">${iconHtml("trash-2", "h-3.5 w-3.5")}</button>
-                  </div>
-                </div>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div class="kh-lfd-subcard rounded-lg px-2.5 py-1.5"><span class="text-slate-500 block">Khata / Keshra</span><span class="font-mono font-bold text-slate-900">${esc(p.khataNo || "-")} / ${esc(p.keshraNo || "-")}</span></div>
-                  <div class="kh-lfd-subcard rounded-lg px-2.5 py-1.5"><span class="text-slate-500 block">Area (Katha/Dec)</span><span class="font-mono font-bold text-slate-900">${roundMoney2(p.katha)}K · ${roundMoney2(Number(p.surveyDecimal) > 0 ? p.surveyDecimal : p.originalDecimal)}D</span></div>
-                  <div class="kh-lfd-subcard rounded-lg px-2.5 py-1.5"><span class="text-slate-500 block">Rate / Katha</span><span class="font-mono font-bold text-slate-900">₹${formatINR(p.ratePerKatha)}</span></div>
-                  <div class="kh-lfd-subcard rounded-lg px-2.5 py-1.5"><span class="text-slate-500 block">Total Value</span><span class="font-mono font-extrabold text-emerald-700">₹${formatINR(totalVal)}</span></div>
-                </div>
-                <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 pt-1">
-                  <span>Mutation: <strong class="text-slate-800">${esc(p.mutationStatus || "-")}</strong> · Jamabandi: <strong class="font-mono text-slate-800">${esc(p.jamabandiNo || "-")}</strong> · Rasid Yr: <strong class="font-mono text-slate-800">${esc(p.lastMalguzariYear || "-")}</strong></span>
-                  ${docLinks.length ? `<div class="flex flex-wrap gap-1.5">${docLinks.map((dl) => `<a href="${esc(dl.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100">${iconHtml("external-link", "h-3 w-3")}<span>${esc(dl.label)}</span></a>`).join("")}</div>` : ""}
-                </div>
-              </div>`;
-          })
-          .join("")}
-      </div>`;
-  }
-
-  if (sub === "owner") {
-    const ownerGroups = new Map();
-    for (const p of plots) {
-      const ownerName = String(p.originalOwner || "Unknown Owner").trim() || "Unknown Owner";
-      if (!matchesQuery([ownerName, p.placeMauza, p.khataNo, p.keshraNo, allottedPartnerMap.get(p.id)])) continue;
-      if (!ownerGroups.has(ownerName)) ownerGroups.set(ownerName, []);
-      ownerGroups.get(ownerName).push(p);
-    }
-    if (ownerGroups.size === 0) {
-      return `<div class="kh-lfd-card rounded-2xl p-8 text-center text-xs text-slate-500">No Original Land Owner records match your search.</div>`;
-    }
-    return `
-      <div class="space-y-3">
-        ${Array.from(ownerGroups.entries())
-          .map(([ownerName, ownerPlots]) => {
-            const totalK = roundMoney2(ownerPlots.reduce((s, p) => s + Math.max(0, Number(p.katha) || 0), 0));
-            const totalD = roundMoney2(ownerPlots.reduce((s, p) => s + Math.max(0, Number(p.surveyDecimal) > 0 ? Number(p.surveyDecimal) : Number(p.originalDecimal) || 0), 0));
-            const totalV = roundMoney2(ownerPlots.reduce((s, p) => s + computeLandPlotTotalValue(p.katha, p.ratePerKatha, p.plotTotalValue), 0));
-            return `
-              <div class="kh-lfd-card rounded-2xl p-4 space-y-2.5">
-                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
-                  <div>
-                    <h4 class="text-sm font-extrabold text-slate-900">${esc(ownerName)}</h4>
-                    <div class="text-[11px] text-slate-500">${ownerPlots.length} Plot${ownerPlots.length === 1 ? "" : "s"} · ${totalK} Katha · ${totalD} Decimal</div>
-                  </div>
-                  <div class="text-right font-mono">
-                    <div class="text-xs font-extrabold text-emerald-700">₹${formatINR(totalV)}</div>
-                    <div class="text-[10px] text-slate-500">Total Registry Valuation</div>
-                  </div>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  ${ownerPlots
-                    .map((p) => {
-                      const partnerName = allottedPartnerMap.get(p.id);
-                      return `<div class="kh-lfd-subcard rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2">
-                        <div class="min-w-0">
-                          <div class="font-bold text-slate-900 truncate">${esc(p.placeMauza)}</div>
-                          <div class="text-[11px] font-mono text-slate-500">Kh ${esc(p.khataNo || "-")} · Ke ${esc(p.keshraNo || "-")} · ${roundMoney2(p.katha)}K</div>
-                        </div>
-                        <span class="rounded px-2 py-0.5 text-[10px] font-bold shrink-0 ${partnerName ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${partnerName ? esc(partnerName) : "Available"}</span>
-                      </div>`;
-                    })
-                    .join("")}
-                </div>
-              </div>`;
-          })
-          .join("")}
-      </div>`;
-  }
-
-  const settlementRows = allotments.filter((a) => {
-    if (filterVal.startsWith("status:") && a.settlementStatus.toLowerCase() !== filterVal.slice(7)) return false;
-    if (filterVal.startsWith("partner:") && a.partnerId !== filterVal.slice(8)) return false;
-    return matchesQuery([a.partnerName, a.allottedPlotSummary, a.settlementStatus, a.notes]);
-  });
-  if (settlementRows.length === 0) {
-    return `<div class="kh-lfd-card rounded-2xl p-8 text-center text-xs text-slate-500">No settlement entries match the selected filter.</div>`;
-  }
   return `
-    <div class="kh-lfd-card rounded-2xl overflow-hidden">
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-slate-100 border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
-            <tr>
-              <th class="px-4 py-3">Partner</th>
-              <th class="px-4 py-3">Plots &amp; Area</th>
-              <th class="px-4 py-3 text-right">Land Value</th>
-              <th class="px-4 py-3 text-right">Paid</th>
-              <th class="px-4 py-3 text-right">Adjusted</th>
-              <th class="px-4 py-3 text-right">Balance</th>
-              <th class="px-4 py-3 text-center">Status</th>
-              <th class="px-4 py-3 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-200">
-            ${settlementRows
-              .map((a) => {
-                const stCls =
-                  a.settlementStatus === "Paid"
-                    ? "bg-emerald-100 text-emerald-800"
-                    : a.settlementStatus === "Partial"
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-rose-100 text-rose-800";
-                return `
-                  <tr class="hover:bg-slate-50">
-                    <td class="px-4 py-3 font-bold text-slate-900">${esc(a.partnerName)}<div class="text-[10px] font-mono text-slate-500">${esc(formatDisplayDateDDMMYYYY(a.allotmentDate) || "-")}</div></td>
-                    <td class="px-4 py-3 text-slate-700 max-w-xs truncate" title="${esc(a.allottedPlotSummary)}">${esc(a.allottedPlotSummary || "-")} <span class="font-mono font-bold text-slate-900">(${roundMoney2(a.totalKatha)}K)</span></td>
-                    <td class="px-4 py-3 text-right font-mono font-bold text-slate-900">₹${formatINR(a.totalLandValue)}</td>
-                    <td class="px-4 py-3 text-right font-mono text-emerald-700">₹${formatINR(a.totalPaid)}</td>
-                    <td class="px-4 py-3 text-right font-mono text-sky-700">₹${formatINR(a.totalAdjusted)}</td>
-                    <td class="px-4 py-3 text-right font-mono font-extrabold text-rose-700">₹${formatINR(a.balanceAmount)}</td>
-                    <td class="px-4 py-3 text-center"><span class="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${stCls}">${esc(a.settlementStatus)}</span></td>
-                    <td class="px-4 py-3 text-right"><button type="button" data-lfd-edit-allotment="${esc(a.id)}" class="rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[11px] font-bold text-blue-700 cursor-pointer">Update</button></td>
-                  </tr>`;
-              })
-              .join("")}
-          </tbody>
-        </table>
+    <div class="space-y-6" data-testid="land-view-dashboard">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">Land Record</h2>
+          <p class="text-sm text-slate-600 mt-0.5">Manage land plots, assigned Bataidars, decimal billing &amp; permanent receipts</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" data-lfd-action="open-create-plot" data-testid="land-btn-create-plot" class="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 kh-lfd-solid-text text-sm font-extrabold inline-flex items-center gap-2 shadow-md shadow-blue-600/20 transition cursor-pointer">
+            ${iconHtml("plus-circle", "h-4 w-4")}
+            <span>Create New Plot</span>
+          </button>
+          <button type="button" data-lfd-action="open-archive" data-testid="land-btn-former-bataidars" class="h-11 px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-extrabold text-slate-800 inline-flex items-center gap-2 transition cursor-pointer">
+            ${iconHtml("archive", "h-4 w-4")}
+            <span>Former Bataidars</span>
+            ${formerCount > 0 ? `<span class="rounded-md bg-slate-200 px-2 py-0.5 text-xs font-mono font-extrabold text-slate-800">${formerCount}</span>` : ""}
+          </button>
+        </div>
       </div>
+
+      ${
+        plots.length === 0
+          ? `
+            <div class="kh-lfd-card rounded-2xl p-10 text-center space-y-4">
+              <div class="mx-auto h-14 w-14 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600">
+                ${iconHtml("map-pin", "h-7 w-7")}
+              </div>
+              <div class="space-y-1">
+                <h3 class="text-lg font-extrabold text-slate-900">No Land Plots Added Yet</h3>
+                <p class="text-sm text-slate-600 max-w-md mx-auto">Click "Create New Plot" to add your first plot with Khata/Khesra numbers, decimal area, and location nickname.</p>
+              </div>
+              <div>
+                <button type="button" data-lfd-action="open-create-plot" class="h-11 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 kh-lfd-solid-text text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer">
+                  ${iconHtml("plus-circle", "h-4 w-4")}
+                  <span>Create New Plot</span>
+                </button>
+              </div>
+            </div>
+          `
+          : `
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5" data-testid="land-plots-grid">
+              ${plots
+                .map((p) => {
+                  const summary = computePlotCardPaymentSummary(p, receipts);
+                  const badgeCls = getLandStatusBadgeStyle(summary.statusType);
+                  return `
+                    <button type="button" data-lfd-open-plot="${esc(p.id)}" data-testid="land-plot-card-${esc(p.id)}" class="kh-lfd-card kh-land-plot-card w-full text-left rounded-2xl p-5 flex flex-col justify-between gap-5 transition cursor-pointer">
+                      <div class="flex items-start justify-between gap-3">
+                        <div class="space-y-3 min-w-0">
+                          <div>
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Plot Owner</div>
+                            <div class="text-lg font-extrabold text-slate-900 leading-snug truncate">${esc(p.ownerName || "-")}</div>
+                          </div>
+                          <div>
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Current Bataidar</div>
+                            <div class="text-base font-extrabold leading-snug truncate ${summary.hasBataidar ? "text-slate-900" : "text-slate-500"}">${esc(summary.bataidarName)}</div>
+                          </div>
+                          <div>
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Plot Area</div>
+                            <div class="text-base font-extrabold font-mono tabular-nums text-slate-900">${roundMoney2(p.areaDecimal)} Decimal</div>
+                          </div>
+                        </div>
+
+                        <div class="shrink-0 flex flex-col items-end text-right gap-1.5 max-w-[46%]">
+                          <span data-testid="land-card-status-${esc(p.id)}" class="inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-extrabold whitespace-nowrap ${badgeCls}">
+                            ${esc(summary.badgeText)}
+                          </span>
+                          ${
+                            summary.latestPeriod
+                              ? `<span class="text-xs font-mono font-bold text-slate-600" data-testid="land-card-period-${esc(p.id)}">${esc(summary.latestPeriod)}</span>`
+                              : ""
+                          }
+                        </div>
+                      </div>
+
+                      <div class="pt-4 border-t border-slate-200 flex items-end justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Location Nickname</div>
+                          <div class="text-2xl sm:text-[1.65rem] font-extrabold tracking-tight text-slate-900 leading-tight break-words mt-0.5" data-testid="land-card-nickname-${esc(p.id)}">
+                            ${esc(p.locationNickname || p.location || "Unnamed Plot")}
+                          </div>
+                          ${p.location ? `<div class="text-xs font-semibold text-slate-500 mt-1 truncate">${esc(p.location)}</div>` : ""}
+                        </div>
+                        <span class="shrink-0 text-slate-400">${iconHtml("chevron-right", "h-5 w-5")}</span>
+                      </div>
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>
+          `
+      }
+    </div>`;
+}
+
+function renderLandCreatePlotViewHtml() {
+  const lfd = state.landFd;
+  const d = lfd.createPlotDraft || createDefaultCreatePlotDraft();
+  return `
+    <div class="space-y-5 max-w-4xl mx-auto" data-testid="land-view-create-plot">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <button type="button" data-lfd-action="back-dashboard" data-testid="land-btn-cancel-create" class="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer mb-2">
+            ${iconHtml("arrow-left", "h-4 w-4")}
+            <span>Back to Land Record</span>
+          </button>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">Create New Plot</h2>
+          <p class="text-sm text-slate-600">Enter plot ownership, Khata/Khesra records, decimal area, and a prominent Location Nickname.</p>
+        </div>
+      </div>
+
+      <form id="kh-land-create-plot-form" data-testid="land-form-create-plot" class="kh-lfd-card rounded-2xl p-6 space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+          <div>
+            <label for="kh-land-c-owner" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">1. Plot Owner Name *</label>
+            <input id="kh-land-c-owner" type="text" required value="${esc(d.ownerName)}" placeholder="Registered owner full name" class="w-full h-11 rounded-xl px-3.5 text-sm font-semibold" />
+          </div>
+          <div>
+            <label for="kh-land-c-location" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">2. Location (Village / Area) *</label>
+            <input id="kh-land-c-location" type="text" required value="${esc(d.location)}" placeholder="Actual village / mauza / area" class="w-full h-11 rounded-xl px-3.5 text-sm font-semibold" />
+          </div>
+          <div>
+            <label for="kh-land-c-nickname" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">3. Location Nickname *</label>
+            <input id="kh-land-c-nickname" type="text" required value="${esc(d.locationNickname)}" placeholder="e.g. Nahar Wala Khet / North Plot" class="w-full h-11 rounded-xl px-3.5 text-sm font-bold" />
+          </div>
+          <div>
+            <label for="kh-land-c-area" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">4. Plot Area (in Decimal) *</label>
+            <input id="kh-land-c-area" type="number" step="any" min="0.01" required value="${esc(d.areaDecimal)}" placeholder="e.g. 42.5" class="w-full h-11 rounded-xl px-3.5 text-sm font-mono font-bold" />
+          </div>
+          <div>
+            <label for="kh-land-c-old-khata" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">5. Old Khata Number</label>
+            <input id="kh-land-c-old-khata" type="text" value="${esc(d.oldKhataNo)}" placeholder="e.g. 104" class="w-full h-11 rounded-xl px-3.5 text-sm font-mono" />
+          </div>
+          <div>
+            <label for="kh-land-c-old-khesra" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">6. Old Khesra Number</label>
+            <input id="kh-land-c-old-khesra" type="text" value="${esc(d.oldKhesraNo)}" placeholder="e.g. 812" class="w-full h-11 rounded-xl px-3.5 text-sm font-mono" />
+          </div>
+          <div>
+            <label for="kh-land-c-new-khata" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">7. New Khata Number (Optional)</label>
+            <input id="kh-land-c-new-khata" type="text" value="${esc(d.newKhataNo)}" placeholder="If updated after survey" class="w-full h-11 rounded-xl px-3.5 text-sm font-mono" />
+          </div>
+          <div>
+            <label for="kh-land-c-new-khesra" class="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">8. New Khesra Number (Optional)</label>
+            <input id="kh-land-c-new-khesra" type="text" value="${esc(d.newKhesraNo)}" placeholder="If updated after survey" class="w-full h-11 rounded-xl px-3.5 text-sm font-mono" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+          <button type="button" data-lfd-action="back-dashboard" class="h-11 px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-bold text-slate-700 cursor-pointer">Cancel</button>
+          <button type="submit" ${lfd.saving ? "disabled" : ""} data-testid="land-save-new-plot-btn" class="h-11 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 kh-lfd-solid-text text-sm font-extrabold inline-flex items-center gap-2 shadow-md shadow-blue-600/20 cursor-pointer">
+            ${iconHtml("save", "h-4 w-4")}
+            <span>${lfd.saving ? "Saving..." : "Save Plot"}</span>
+          </button>
+        </div>
+      </form>
+    </div>`;
+}
+
+function renderLandPlotDetailsViewHtml() {
+  const lfd = state.landFd;
+  const plot = (lfd.plots || []).find((p) => p.id === lfd.selectedPlotId);
+  if (!plot) {
+    return `
+      <div class="kh-lfd-card rounded-2xl p-8 text-center space-y-3" data-testid="land-plot-not-found">
+        <div class="text-base font-extrabold text-slate-900">Plot Record Not Found</div>
+        <button type="button" data-lfd-action="back-dashboard" class="h-10 px-4 rounded-xl bg-blue-600 kh-lfd-solid-text text-sm font-bold cursor-pointer">Back to Land Record</button>
+      </div>`;
+  }
+
+  const ped = lfd.plotEditDraft || {
+    ownerName: plot.ownerName || "",
+    location: plot.location || "",
+    locationNickname: plot.locationNickname || "",
+    areaDecimal: String(plot.areaDecimal || ""),
+    oldKhataNo: plot.oldKhataNo || "",
+    oldKhesraNo: plot.oldKhesraNo || "",
+    newKhataNo: plot.newKhataNo || "",
+    newKhesraNo: plot.newKhesraNo || "",
+  };
+  const bat = plot.currentBataidar && plot.currentBataidar.name ? plot.currentBataidar : null;
+  const bd = lfd.bataidarDraft || createDefaultBataidarDraft();
+  const areaDec = roundMoney2(Number(plot.areaDecimal) || 0);
+  const currentRate = bat ? roundMoney2(Number(bat.ratePerDecimal) || 0) : 0;
+  const totalBillNow = roundMoney2(areaDec * currentRate);
+  const billDraft = lfd.billDraft || createDefaultLandBillDraft(totalBillNow > 0 ? totalBillNow : "");
+  const plotReceipts = getReceiptsForPlotSorted(plot.id, lfd.receipts || []);
+
+  // Section A: Plot Details Box
+  const sectionAHtml = lfd.plotEditMode
+    ? `
+      <form id="kh-land-edit-plot-form" data-testid="land-form-edit-plot" class="kh-lfd-card rounded-2xl p-5 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+          <div>
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-blue-600">Section A</div>
+            <h3 class="text-lg font-extrabold text-slate-900">Edit Plot Details</h3>
+          </div>
+          <button type="button" data-lfd-action="cancel-plot-edit" class="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer">Cancel Edit</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-sm">
+          <div><label for="kh-land-e-owner" class="block text-xs font-bold text-slate-700 mb-1">Plot Owner Name *</label><input id="kh-land-e-owner" type="text" required value="${esc(ped.ownerName)}" class="w-full h-10 rounded-xl px-3 text-sm font-semibold" /></div>
+          <div><label for="kh-land-e-location" class="block text-xs font-bold text-slate-700 mb-1">Location *</label><input id="kh-land-e-location" type="text" required value="${esc(ped.location)}" class="w-full h-10 rounded-xl px-3 text-sm font-semibold" /></div>
+          <div><label for="kh-land-e-nickname" class="block text-xs font-bold text-slate-700 mb-1">Location Nickname *</label><input id="kh-land-e-nickname" type="text" required value="${esc(ped.locationNickname)}" class="w-full h-10 rounded-xl px-3 text-sm font-bold" /></div>
+          <div><label for="kh-land-e-area" class="block text-xs font-bold text-slate-700 mb-1">Plot Area (Decimal) *</label><input id="kh-land-e-area" type="number" step="any" min="0.01" required value="${esc(ped.areaDecimal)}" class="w-full h-10 rounded-xl px-3 text-sm font-mono font-bold" /></div>
+          <div><label for="kh-land-e-old-khata" class="block text-xs font-bold text-slate-700 mb-1">Old Khata No.</label><input id="kh-land-e-old-khata" type="text" value="${esc(ped.oldKhataNo)}" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
+          <div><label for="kh-land-e-old-khesra" class="block text-xs font-bold text-slate-700 mb-1">Old Khesra No.</label><input id="kh-land-e-old-khesra" type="text" value="${esc(ped.oldKhesraNo)}" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
+          <div><label for="kh-land-e-new-khata" class="block text-xs font-bold text-slate-700 mb-1">New Khata No.</label><input id="kh-land-e-new-khata" type="text" value="${esc(ped.newKhataNo)}" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
+          <div><label for="kh-land-e-new-khesra" class="block text-xs font-bold text-slate-700 mb-1">New Khesra No.</label><input id="kh-land-e-new-khesra" type="text" value="${esc(ped.newKhesraNo)}" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
+        </div>
+        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200">
+          <button type="button" data-lfd-action="cancel-plot-edit" class="h-10 px-4 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer">Cancel</button>
+          <button type="submit" ${lfd.saving ? "disabled" : ""} data-testid="land-save-plot-edit-btn" class="h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+            ${iconHtml("save", "h-4 w-4")}
+            <span>Save Changes</span>
+          </button>
+        </div>
+      </form>
+    `
+    : `
+      <div class="kh-lfd-card rounded-2xl p-5 sm:p-6 space-y-4" data-testid="land-section-plot-details">
+        <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+          <div>
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-blue-600">Section A</div>
+            <h3 class="text-lg font-extrabold text-slate-900">Plot Details</h3>
+          </div>
+          <button type="button" data-lfd-action="toggle-plot-edit" data-testid="land-btn-edit-plot" class="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer">
+            ${iconHtml("pencil", "h-3.5 w-3.5")}
+            <span>Edit</span>
+          </button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Plot Owner Name</div><div class="text-sm font-extrabold text-slate-900 mt-0.5">${esc(plot.ownerName || "-")}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Location</div><div class="text-sm font-extrabold text-slate-900 mt-0.5">${esc(plot.location || "-")}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Location Nickname</div><div class="text-sm font-extrabold text-slate-900 mt-0.5">${esc(plot.locationNickname || "-")}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Plot Area</div><div class="text-sm font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">${areaDec} Decimal</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Old Khata No.</div><div class="text-sm font-bold font-mono text-slate-900 mt-0.5">${esc(plot.oldKhataNo || "-")}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Old Khesra No.</div><div class="text-sm font-bold font-mono text-slate-900 mt-0.5">${esc(plot.oldKhesraNo || "-")}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">New Khata No.</div><div class="text-sm font-bold font-mono text-slate-900 mt-0.5">${esc(plot.newKhataNo || "-")}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">New Khesra No.</div><div class="text-sm font-bold font-mono text-slate-900 mt-0.5">${esc(plot.newKhesraNo || "-")}</div></div>
+        </div>
+      </div>
+    `;
+
+  // Section B: Current Bataidar Box (Distinct Card Style)
+  let sectionBHtml = "";
+  const isEditingBataidar = (bat && lfd.bataidarEditMode) || (!bat && lfd.bataidarFormOpen);
+  if (isEditingBataidar) {
+    const mobileDigits = String(bd.mobile || "").replace(/\D/g, "");
+    const showMobileWarn = mobileDigits.length > 0 && mobileDigits.length !== 10;
+    sectionBHtml = `
+      <form id="kh-land-bataidar-form" data-testid="land-form-bataidar" class="kh-land-bataidar-box rounded-2xl p-5 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/70 pb-3">
+          <div>
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">Section B · Current Bataidar (Sharecropper)</div>
+            <h3 class="text-lg font-extrabold text-slate-900">${bat ? "Edit Current Bataidar &amp; Rate" : "Add Bataidar to Plot"}</h3>
+          </div>
+          <button type="button" data-lfd-action="${bat ? "cancel-bataidar-edit" : "cancel-add-bataidar"}" class="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer">Cancel</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+          <div>
+            <label for="kh-land-bat-name" class="block text-xs font-bold text-slate-700 mb-1">1. Bataidar Name *</label>
+            <input id="kh-land-bat-name" type="text" required value="${esc(bd.name)}" placeholder="Sharecropper full name" class="w-full h-10 rounded-xl px-3 text-sm font-semibold" />
+          </div>
+          <div>
+            <label for="kh-land-bat-aadhaar" class="block text-xs font-bold text-slate-700 mb-1">2. Aadhaar Number</label>
+            <input id="kh-land-bat-aadhaar" type="text" value="${esc(bd.aadhaar)}" placeholder="e.g. 1234 5678 9012" class="w-full h-10 rounded-xl px-3 text-sm font-mono" />
+          </div>
+          <div>
+            <label for="kh-land-bat-mobile" class="block text-xs font-bold text-slate-700 mb-1">3. Mobile Number * (10 Digits)</label>
+            <input id="kh-land-bat-mobile" type="tel" inputmode="numeric" maxlength="10" required value="${esc(bd.mobile)}" placeholder="10-digit mobile number" class="w-full h-10 rounded-xl px-3 text-sm font-mono font-bold" />
+            <div id="kh-land-bat-mobile-hint" class="text-[11px] font-semibold mt-1 ${showMobileWarn ? "text-rose-700" : "text-slate-500"}">
+              ${showMobileWarn ? `Enter exact 10 digits (${mobileDigits.length}/10 entered).` : "Strictly 10 digits required."}
+            </div>
+          </div>
+          <div class="sm:col-span-2">
+            <label for="kh-land-bat-address" class="block text-xs font-bold text-slate-700 mb-1">4. Address</label>
+            <input id="kh-land-bat-address" type="text" value="${esc(bd.address)}" placeholder="Village / Tola / Post / District" class="w-full h-10 rounded-xl px-3 text-sm" />
+          </div>
+          <div>
+            <label for="kh-land-bat-rate" class="block text-xs font-bold text-slate-700 mb-1">5. Rate per Decimal (₹) *</label>
+            <input id="kh-land-bat-rate" type="number" step="any" min="0" required value="${esc(bd.ratePerDecimal)}" placeholder="e.g. 300" class="w-full h-10 rounded-xl px-3 text-sm font-mono font-extrabold" />
+          </div>
+          <div class="sm:col-span-2 lg:col-span-3">
+            <label for="kh-land-bat-notes" class="block text-xs font-bold text-slate-700 mb-1">6. Notes</label>
+            <textarea id="kh-land-bat-notes" rows="2" placeholder="Agreement terms or seasonal remarks..." class="w-full rounded-xl px-3 py-2 text-sm resize-none">${esc(bd.notes)}</textarea>
+          </div>
+        </div>
+
+        ${
+          bat
+            ? `<div class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800">
+                 Note: Changing Rate per Decimal applies only to future bills. Previously saved receipts stay locked at their historical rate.
+               </div>`
+            : ""
+        }
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-300/70">
+          ${
+            bat
+              ? `<button type="button" data-lfd-action="remove-bataidar" data-testid="land-btn-remove-bataidar" class="h-10 px-4 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-xs font-extrabold text-rose-700 inline-flex items-center gap-1.5 cursor-pointer">
+                   ${iconHtml("user-minus", "h-4 w-4")}
+                   <span>Remove Bataidar</span>
+                 </button>`
+              : `<span></span>`
+          }
+          <div class="flex items-center gap-2.5">
+            <button type="button" data-lfd-action="${bat ? "cancel-bataidar-edit" : "cancel-add-bataidar"}" class="h-10 px-4 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" ${lfd.saving ? "disabled" : ""} data-testid="land-save-bataidar-btn" class="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+              ${iconHtml("save", "h-4 w-4")}
+              <span>${bat ? "Save Bataidar Changes" : "Save Bataidar"}</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    `;
+  } else if (bat) {
+    const rateHist = Array.isArray(bat.rateHistory) ? bat.rateHistory : [];
+    sectionBHtml = `
+      <div class="kh-land-bataidar-box rounded-2xl p-5 sm:p-6 space-y-4" data-testid="land-section-bataidar">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/70 pb-3">
+          <div>
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">Section B · Distinct Card</div>
+            <h3 class="text-lg font-extrabold text-slate-900">Current Bataidar (Sharecropper)</h3>
+          </div>
+          <button type="button" data-lfd-action="toggle-bataidar-edit" data-testid="land-btn-edit-bataidar" class="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer">
+            ${iconHtml("pencil", "h-3.5 w-3.5")}
+            <span>Edit</span>
+          </button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Bataidar Name</div><div class="text-base font-extrabold text-slate-900 mt-0.5">${esc(bat.name)}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Mobile Number</div><div class="text-base font-extrabold font-mono text-slate-900 mt-0.5">${esc(bat.mobile || "-")}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Current Rate per Decimal</div><div class="text-base font-extrabold font-mono tabular-nums text-indigo-700 mt-0.5" data-testid="land-current-rate-display">₹${formatINR(currentRate)} / Decimal</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="text-[11px] font-bold uppercase text-slate-500">Aadhaar Number</div><div class="text-sm font-bold font-mono text-slate-900 mt-0.5">${esc(bat.aadhaar || "-")}</div></div>
+          <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5 sm:col-span-2"><div class="text-[11px] font-bold uppercase text-slate-500">Address</div><div class="text-sm font-semibold text-slate-900 mt-0.5">${esc(bat.address || "-")}</div></div>
+          ${bat.notes ? `<div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5 sm:col-span-2 lg:col-span-3"><div class="text-[11px] font-bold uppercase text-slate-500">Notes</div><div class="text-sm text-slate-800 mt-0.5">${esc(bat.notes)}</div></div>` : ""}
+        </div>
+        ${
+          rateHist.length > 1
+            ? `<div class="text-xs text-slate-600 font-mono">Rate History: ${rateHist.map((r) => `₹${formatINR(r.ratePerDecimal)} (${esc(r.changedAt || "-")})`).join(" → ")}</div>`
+            : ""
+        }
+      </div>
+    `;
+  } else {
+    sectionBHtml = `
+      <div class="kh-land-bataidar-box rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4" data-testid="land-section-bataidar">
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">Section B · Current Bataidar</div>
+          <h3 class="text-lg font-extrabold text-slate-900 mt-0.5">No Bataidar Assigned</h3>
+          <p class="text-sm text-slate-600 mt-0.5">Assign a sharecropper and set their Rate per Decimal to start generating bills and receipts.</p>
+        </div>
+        <button type="button" data-lfd-action="open-add-bataidar" data-testid="land-btn-add-bataidar" class="h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 kh-lfd-solid-text text-sm font-extrabold inline-flex items-center gap-2 shrink-0 shadow-md shadow-indigo-600/20 cursor-pointer">
+          ${iconHtml("user-plus", "h-4 w-4")}
+          <span>Add Bataidar</span>
+        </button>
+      </div>
+    `;
+  }
+
+  // Section C: Generate Bill & Record Payment Box
+  const sectionCHtml = bat
+    ? `
+      <form id="kh-land-bill-form" data-testid="land-section-billing" class="kh-lfd-card rounded-2xl p-5 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
+          <div>
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">Section C</div>
+            <h3 class="text-lg font-extrabold text-slate-900">Generate Bill &amp; Record Payment</h3>
+          </div>
+          <div class="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-right font-mono tabular-nums">
+            <div class="text-[11px] font-bold uppercase text-emerald-800">Auto-Calculated Total Bill (${areaDec} Dec × ₹${formatINR(currentRate)})</div>
+            <div class="text-xl font-extrabold text-emerald-900" data-testid="land-bill-auto-total">₹${formatINR(totalBillNow)}</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+          <div class="sm:col-span-2 lg:col-span-1">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <label class="text-xs font-bold text-slate-700">1. For Which Period / Year *</label>
+              <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden text-[11px] font-bold">
+                <button type="button" data-lfd-period-mode="year" class="px-2 py-0.5 cursor-pointer ${billDraft.periodMode !== "custom" ? "bg-slate-900 text-white" : "bg-white text-slate-700"}">Year</button>
+                <button type="button" data-lfd-period-mode="custom" class="px-2 py-0.5 cursor-pointer ${billDraft.periodMode === "custom" ? "bg-slate-900 text-white" : "bg-white text-slate-700"}">From – To</button>
+              </div>
+            </div>
+            ${
+              billDraft.periodMode === "custom"
+                ? `<div class="grid grid-cols-2 gap-2">
+                     <input id="kh-land-bill-period-from" type="text" required value="${esc(billDraft.periodFrom)}" placeholder="From (e.g. Apr 2025)" class="w-full h-10 rounded-xl px-3 text-xs font-semibold" />
+                     <input id="kh-land-bill-period-to" type="text" required value="${esc(billDraft.periodTo)}" placeholder="To (e.g. Mar 2026)" class="w-full h-10 rounded-xl px-3 text-xs font-semibold" />
+                   </div>`
+                : `<input id="kh-land-bill-period-year" type="text" required list="kh-land-period-suggestions" value="${esc(billDraft.periodYear)}" placeholder="e.g. 2025-2026" class="w-full h-10 rounded-xl px-3 text-sm font-mono font-bold" />
+                   <datalist id="kh-land-period-suggestions">
+                     <option value="2024-2025"></option>
+                     <option value="2025-2026"></option>
+                     <option value="2026-2027"></option>
+                     <option value="2027-2028"></option>
+                   </datalist>`
+            }
+          </div>
+
+          <div>
+            <label for="kh-land-bill-date" class="block text-xs font-bold text-slate-700 mb-1">2. Date of Payment *</label>
+            <input id="kh-land-bill-date" type="date" required value="${esc(billDraft.paymentDate || getISTDateString())}" class="w-full h-10 rounded-xl px-3 text-sm font-mono" />
+          </div>
+
+          <div>
+            <label for="kh-land-bill-mode" class="block text-xs font-bold text-slate-700 mb-1">3. Mode of Payment *</label>
+            <select id="kh-land-bill-mode" class="w-full h-10 rounded-xl px-3 text-sm font-semibold">
+              ${["Cash", "UPI", "Bank Transfer", "Cheque", "Other"]
+                .map((m) => `<option value="${esc(m)}" ${billDraft.paymentMode === m ? "selected" : ""}>${esc(m)}</option>`)
+                .join("")}
+            </select>
+          </div>
+
+          <div>
+            <label for="kh-land-bill-status" class="block text-xs font-bold text-slate-700 mb-1">4. Payment Status *</label>
+            <select id="kh-land-bill-status" class="w-full h-10 rounded-xl px-3 text-sm font-semibold">
+              ${["Paid", "Partial", "Unpaid"]
+                .map((st) => `<option value="${esc(st)}" ${billDraft.paymentStatus === st ? "selected" : ""}>${esc(st)}</option>`)
+                .join("")}
+            </select>
+          </div>
+
+          <div class="sm:col-span-2">
+            <label for="kh-land-bill-paid" class="block text-xs font-bold text-slate-700 mb-1">5. Amount Paid (₹) *</label>
+            <input id="kh-land-bill-paid" type="number" step="any" min="0" required value="${esc(billDraft.amountPaid)}" placeholder="Enter amount received (auto-calculates Due / Advance)" class="w-full h-10 rounded-xl px-3 text-sm font-mono font-extrabold" />
+          </div>
+        </div>
+
+        <div id="kh-land-bill-live-preview" data-testid="land-bill-live-preview" class="kh-lfd-subcard rounded-xl px-4 py-3">
+          ${renderLandLiveBillBalancePreviewHtml(areaDec, currentRate, billDraft)}
+        </div>
+
+        <div class="flex justify-end">
+          <button type="submit" ${lfd.saving ? "disabled" : ""} data-testid="land-save-receipt-btn" class="h-11 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 kh-lfd-solid-text text-sm font-extrabold inline-flex items-center gap-2 shadow-md shadow-emerald-600/20 cursor-pointer">
+            ${iconHtml("receipt", "h-4 w-4")}
+            <span>Save to Receipts</span>
+          </button>
+        </div>
+      </form>
+    `
+    : `
+      <div class="kh-lfd-card rounded-2xl p-6 text-center space-y-1" data-testid="land-section-billing">
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Section C · Generate Bill &amp; Record Payment</div>
+        <div class="text-sm font-bold text-slate-700">Assign a Current Bataidar in Section B above to generate bills and record payments.</div>
+      </div>
+    `;
+
+  // Section D: Receipts Section (Bottom Box — Transaction History with Historical Data Lock)
+  const red = lfd.receiptEditDraft || {};
+  const sectionDHtml = `
+    <div class="kh-lfd-card rounded-2xl p-5 sm:p-6 space-y-4" data-testid="land-section-receipts">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Section D</div>
+          <h3 class="text-lg font-extrabold text-slate-900">Receipts &amp; Transaction History (${plotReceipts.length})</h3>
+        </div>
+        <div class="text-xs font-semibold text-slate-500">Locked historical Area &amp; Rate snapshots</div>
+      </div>
+
+      ${
+        plotReceipts.length === 0
+          ? `<div class="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No saved receipts for this plot yet.</div>`
+          : `<div class="space-y-3">
+              ${plotReceipts
+                .map((r) => {
+                  const isEditingThis = lfd.editingReceiptId === r.id;
+                  const balBadge =
+                    r.balanceType === "Due"
+                      ? `<span class="inline-flex rounded-md border px-2 py-0.5 text-xs font-extrabold bg-rose-100 text-rose-800 border-rose-300">Due · ₹${formatINR(r.dueAmount)}</span>`
+                      : r.balanceType === "Advance"
+                      ? `<span class="inline-flex rounded-md border px-2 py-0.5 text-xs font-extrabold bg-sky-100 text-sky-800 border-sky-300">Advance · ₹${formatINR(r.advanceAmount)}</span>`
+                      : `<span class="inline-flex rounded-md border px-2 py-0.5 text-xs font-extrabold bg-emerald-100 text-emerald-800 border-emerald-300">Paid</span>`;
+
+                  if (isEditingThis) {
+                    return `
+                      <form id="kh-land-receipt-edit-form" data-testid="land-form-edit-receipt-${esc(r.id)}" class="kh-lfd-subcard rounded-2xl p-4 space-y-3 border-2 border-blue-500/50">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <div class="text-sm font-extrabold text-slate-900">Edit Receipt (${esc(r.bataidarNameSnapshot || "Bataidar")})</div>
+                          <div class="text-xs font-mono font-bold text-slate-600">
+                            Locked Snapshot: ${roundMoney2(r.plotAreaDecimalSnapshot)} Dec × ₹${formatINR(r.ratePerDecimalSnapshot)} = <strong>₹${formatINR(r.totalBillAmount)}</strong>
+                          </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                          <div><label for="kh-land-re-period" class="block font-bold text-slate-700 mb-1">Period / Year *</label><input id="kh-land-re-period" type="text" required value="${esc(red.periodLabel ?? r.periodLabel)}" class="w-full h-9 rounded-lg px-2.5 font-mono font-bold" /></div>
+                          <div><label for="kh-land-re-date" class="block font-bold text-slate-700 mb-1">Date of Payment *</label><input id="kh-land-re-date" type="date" required value="${esc(red.paymentDate ?? r.paymentDate)}" class="w-full h-9 rounded-lg px-2.5 font-mono" /></div>
+                          <div>
+                            <label for="kh-land-re-mode" class="block font-bold text-slate-700 mb-1">Mode of Payment</label>
+                            <select id="kh-land-re-mode" class="w-full h-9 rounded-lg px-2.5 font-semibold">
+                              ${["Cash", "UPI", "Bank Transfer", "Cheque", "Other"]
+                                .map((m) => `<option value="${esc(m)}" ${(red.paymentMode ?? r.paymentMode) === m ? "selected" : ""}>${esc(m)}</option>`)
+                                .join("")}
+                            </select>
+                          </div>
+                          <div>
+                            <label for="kh-land-re-status" class="block font-bold text-slate-700 mb-1">Payment Status</label>
+                            <select id="kh-land-re-status" class="w-full h-9 rounded-lg px-2.5 font-semibold">
+                              ${["Paid", "Partial", "Unpaid"]
+                                .map((st) => `<option value="${esc(st)}" ${(red.paymentStatus ?? r.paymentStatus) === st ? "selected" : ""}>${esc(st)}</option>`)
+                                .join("")}
+                            </select>
+                          </div>
+                          <div><label for="kh-land-re-paid" class="block font-bold text-slate-700 mb-1">Amount Paid (₹) *</label><input id="kh-land-re-paid" type="number" step="any" min="0" required value="${esc(red.amountPaid ?? r.amountPaid)}" class="w-full h-9 rounded-lg px-2.5 font-mono font-extrabold" /></div>
+                        </div>
+                        <div class="flex items-center justify-end gap-2">
+                          <button type="button" data-lfd-action="cancel-receipt-edit" class="h-9 px-3.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer">Cancel</button>
+                          <button type="submit" data-testid="land-save-receipt-edit-btn" class="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 kh-lfd-solid-text text-xs font-extrabold cursor-pointer">Update Receipt</button>
+                        </div>
+                      </form>`;
+                  }
+
+                  return `
+                    <div class="kh-lfd-subcard rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4" data-testid="land-receipt-row-${esc(r.id)}">
+                      <div class="space-y-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="text-base font-extrabold font-mono text-slate-900" data-testid="land-receipt-period-${esc(r.id)}">${esc(r.periodLabel || "-")}</span>
+                          ${balBadge}
+                          <span class="rounded bg-slate-200/80 px-2 py-0.5 text-[11px] font-bold text-slate-700">${esc(r.bataidarNameSnapshot || "Bataidar")}</span>
+                        </div>
+                        <div class="text-xs text-slate-600 font-mono">
+                          Date: <strong>${esc(formatDisplayDateDDMMYYYY(r.paymentDate) || r.paymentDate || "-")}</strong> · Mode: <strong>${esc(r.paymentMode || "Cash")}</strong> · Applied Snapshot: <strong>${roundMoney2(r.plotAreaDecimalSnapshot)} Dec × ₹${formatINR(r.ratePerDecimalSnapshot)}/Dec</strong>
+                        </div>
+                      </div>
+                      <div class="flex flex-wrap items-center justify-between lg:justify-end gap-5 shrink-0">
+                        <div class="flex items-center gap-5 font-mono tabular-nums text-right">
+                          <div>
+                            <div class="text-[10px] font-sans font-bold uppercase text-slate-500">Total Bill</div>
+                            <div class="text-sm font-extrabold text-slate-900" data-testid="land-receipt-total-${esc(r.id)}">₹${formatINR(r.totalBillAmount)}</div>
+                          </div>
+                          <div>
+                            <div class="text-[10px] font-sans font-bold uppercase text-slate-500">Amount Paid</div>
+                            <div class="text-sm font-extrabold text-emerald-700" data-testid="land-receipt-paid-${esc(r.id)}">₹${formatINR(r.amountPaid)}</div>
+                          </div>
+                        </div>
+                        <button type="button" data-lfd-edit-receipt="${esc(r.id)}" data-testid="land-btn-edit-receipt-${esc(r.id)}" class="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer">
+                          ${iconHtml("pencil", "h-3.5 w-3.5")}
+                          <span>Edit</span>
+                        </button>
+                      </div>
+                    </div>`;
+                })
+                .join("")}
+            </div>`
+      }
+    </div>
+  `;
+
+  return `
+    <div class="space-y-6" data-testid="land-view-plot-details">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <button type="button" data-lfd-action="back-dashboard" data-testid="land-btn-back-dashboard" class="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer mb-2">
+            ${iconHtml("arrow-left", "h-4 w-4")}
+            <span>Back to Land Record</span>
+          </button>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">${esc(plot.locationNickname || plot.location || "Plot Details")}</h2>
+          <p class="text-sm text-slate-600">${esc(plot.ownerName || "-")} · ${esc(plot.location || "-")} · <span class="font-mono font-bold">${areaDec} Decimal</span></p>
+        </div>
+        <button type="button" data-lfd-delete-plot="${esc(plot.id)}" data-testid="land-btn-delete-plot" class="h-10 px-4 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-xs font-extrabold text-rose-700 inline-flex items-center gap-1.5 cursor-pointer">
+          ${iconHtml("trash-2", "h-4 w-4")}
+          <span>Delete Plot</span>
+        </button>
+      </div>
+
+      ${sectionAHtml}
+      ${sectionBHtml}
+      ${sectionCHtml}
+      ${sectionDHtml}
+    </div>`;
+}
+
+function renderLandFormerBataidarsArchiveViewHtml() {
+  const lfd = state.landFd;
+  const list = Array.isArray(lfd.formerBataidars) ? lfd.formerBataidars : [];
+  const expandedSet = new Set(Array.isArray(lfd.expandedFormerIds) ? lfd.expandedFormerIds : []);
+
+  return `
+    <div class="space-y-5" data-testid="land-view-archive">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <button type="button" data-lfd-action="back-dashboard" data-testid="land-btn-back-from-archive" class="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-extrabold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer mb-2">
+            ${iconHtml("arrow-left", "h-4 w-4")}
+            <span>Back to Land Record</span>
+          </button>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">Former Bataidars (Archive)</h2>
+          <p class="text-sm text-slate-600">Past sharecroppers removed from plots, with full rate history, payments, and final balance.</p>
+        </div>
+      </div>
+
+      ${
+        list.length === 0
+          ? `<div class="kh-lfd-card rounded-2xl p-10 text-center space-y-2">
+               <div class="text-base font-extrabold text-slate-900">No Former Bataidars Archived Yet</div>
+               <p class="text-sm text-slate-500">When you remove an active Bataidar from a plot, their complete record automatically moves here.</p>
+             </div>`
+          : `<div class="space-y-3" data-testid="land-archive-list">
+              ${list
+                .map((f) => {
+                  const isExpanded = expandedSet.has(f.id);
+                  const balLabel =
+                    f.balanceType === "Due"
+                      ? `Due · ₹${formatINR(f.dueAmount)}`
+                      : f.balanceType === "Advance"
+                      ? `Advance · ₹${formatINR(f.advanceAmount)}`
+                      : "Settled";
+                  const balCls = getLandStatusBadgeStyle(f.balanceType);
+                  const rates = Array.isArray(f.rateHistory) && f.rateHistory.length
+                    ? f.rateHistory
+                    : [{ ratePerDecimal: f.lastRatePerDecimal || 0, changedAt: f.assignedAt || "" }];
+
+                  return `
+                    <div class="kh-lfd-card rounded-2xl overflow-hidden" data-testid="land-former-card-${esc(f.id)}">
+                      <button type="button" aria-expanded="${isExpanded}" data-lfd-toggle-former="${esc(f.id)}" data-testid="land-former-toggle-${esc(f.id)}" class="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-slate-50/70 transition cursor-pointer">
+                        <div class="flex flex-wrap items-center gap-3 min-w-0">
+                          <span class="text-base font-extrabold text-slate-900">${esc(f.name || "Former Bataidar")}</span>
+                          <span class="text-xs font-bold text-slate-600">${esc(f.plotNickname || f.plotLocation || "Plot")} · <span class="font-mono">${roundMoney2(f.areaDecimal)} Dec</span></span>
+                          ${f.removedAt ? `<span class="text-xs font-mono text-slate-500">Removed: ${esc(formatDisplayDateDDMMYYYY(f.removedAt) || f.removedAt)}</span>` : ""}
+                        </div>
+                        <div class="flex items-center gap-3 shrink-0">
+                          <span class="inline-flex rounded-lg border px-2.5 py-0.5 text-xs font-extrabold font-mono ${balCls}">${esc(balLabel)}</span>
+                          <span class="text-slate-500">${iconHtml(isExpanded ? "chevron-up" : "chevron-down", "h-4 w-4")}</span>
+                        </div>
+                      </button>
+                      ${
+                        isExpanded
+                          ? `<div class="px-5 pb-5 pt-3 border-t border-slate-200 space-y-4" data-testid="land-former-details-${esc(f.id)}">
+                               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                                 <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="font-bold uppercase text-slate-500">Contact Mobile</div><div class="text-sm font-extrabold font-mono text-slate-900 mt-0.5">${esc(f.mobile || "-")}</div></div>
+                                 <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="font-bold uppercase text-slate-500">Aadhaar Number</div><div class="text-sm font-bold font-mono text-slate-900 mt-0.5">${esc(f.aadhaar || "-")}</div></div>
+                                 <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="font-bold uppercase text-slate-500">Plot &amp; Area Farmed</div><div class="text-sm font-extrabold text-slate-900 mt-0.5">${esc(f.plotNickname || "-")} (${roundMoney2(f.areaDecimal)} Dec)</div></div>
+                                 <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="font-bold uppercase text-slate-500">Plot Owner</div><div class="text-sm font-bold text-slate-900 mt-0.5">${esc(f.plotOwnerName || "-")}</div></div>
+                               </div>
+                               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono tabular-nums">
+                                 <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="font-sans font-bold uppercase text-slate-500">Total Billed</div><div class="text-base font-extrabold text-slate-900 mt-0.5">₹${formatINR(f.totalBilled)}</div></div>
+                                 <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="font-sans font-bold uppercase text-slate-500">Total Paid</div><div class="text-base font-extrabold text-emerald-700 mt-0.5">₹${formatINR(f.totalPaid)}</div></div>
+                                 <div class="kh-lfd-subcard rounded-xl px-3.5 py-2.5"><div class="font-sans font-bold uppercase text-slate-500">Final Balance</div><div class="text-base font-extrabold ${f.balanceType === "Due" ? "text-rose-700" : f.balanceType === "Advance" ? "text-sky-700" : "text-emerald-700"} mt-0.5">${esc(balLabel)}</div></div>
+                               </div>
+                               <div class="text-xs space-y-1.5">
+                                 <div><span class="font-bold text-slate-600">Rate(s) Charged:</span> <span class="font-mono font-bold text-slate-900">${rates.map((r) => `₹${formatINR(r.ratePerDecimal)}/Dec${r.changedAt ? ` (${esc(r.changedAt)})` : ""}`).join(" → ")}</span></div>
+                                 ${f.address ? `<div><span class="font-bold text-slate-600">Address:</span> <span class="text-slate-800">${esc(f.address)}</span></div>` : ""}
+                                 ${f.notes ? `<div><span class="font-bold text-slate-600">Notes:</span> <span class="text-slate-800">${esc(f.notes)}</span></div>` : ""}
+                               </div>
+                             </div>`
+                          : ""
+                      }
+                    </div>`;
+                })
+                .join("")}
+            </div>`
+      }
     </div>`;
 }
 
 function renderLandRecordsTabHtml() {
   const lfd = state.landFd;
-  const plots = lfd.plots || [];
-  const partners = lfd.partners || [];
-  const allotments = lfd.allotments || [];
-  const summary = computeLandRegistryDashboardSummary(plots, partners, allotments);
-  const activeForm = lfd.activeForm || "";
-  const pd = lfd.plotDraft || createDefaultPlotDraft();
-  const prd = lfd.partnerDraft || createDefaultPartnerDraft();
-  const ad = lfd.allotmentDraft || createDefaultAllotmentDraft();
-  const autoPlotTotal = computeLandPlotTotalValue(pd.katha, pd.ratePerKatha, pd.customTotalOverride ? pd.plotTotalValue : null);
-  const ledgerTabs = [
-    { id: "partner", label: "Partner-Wise" },
-    { id: "plots", label: "Land-Wise / All Plots" },
-    { id: "owner", label: "Original Owner-Wise" },
-    { id: "settlement", label: "Paid / Not Paid-Wise" },
-  ];
-  let formHtml = "";
-  if (activeForm === "addPlot") {
-    formHtml = `
-      <form id="kh-lfd-plot-form" data-testid="lfd-form-add-plot" class="kh-lfd-card rounded-2xl p-5 space-y-5 border-2 border-emerald-500/40">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <div>
-            <h3 class="text-sm sm:text-base font-extrabold text-slate-900">${lfd.editingPlotId ? "Edit Land / Plot Record" : "Add Master Land / Plot Record (One-Time Entry)"}</h3>
-            <p class="text-xs text-slate-500">Saved directly to structured columns in Google Sheet <span class="font-mono font-bold text-slate-700">Land_Plots</span></p>
-          </div>
-          <button type="button" data-lfd-action="cancel-form" class="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">Close Form</button>
-        </div>
-        <div class="space-y-3">
-          <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-700">Section 1 — Plot Identity, Original Owner, Area &amp; Standard Rate</div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-            <div><label for="kh-lfd-plot-owner" class="block font-bold text-slate-700 mb-1">Original Land Owner (Registered Name) *</label><input id="kh-lfd-plot-owner" type="text" required value="${esc(pd.originalOwner)}" placeholder="e.g. Ram Prasad Singh" class="w-full h-10 rounded-xl px-3 text-sm" /></div>
-            <div><label for="kh-lfd-plot-place" class="block font-bold text-slate-700 mb-1">Place / Mauza / Field Name *</label><input id="kh-lfd-plot-place" type="text" required value="${esc(pd.placeMauza)}" placeholder="e.g. Barbigha / Mauza North" class="w-full h-10 rounded-xl px-3 text-sm" /></div>
-            <div><label for="kh-lfd-plot-khata" class="block font-bold text-slate-700 mb-1">Khata No. *</label><input id="kh-lfd-plot-khata" type="text" required value="${esc(pd.khataNo)}" placeholder="e.g. 102" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-plot-keshra" class="block font-bold text-slate-700 mb-1">Keshra No. (Plot No.) *</label><input id="kh-lfd-plot-keshra" type="text" required value="${esc(pd.keshraNo)}" placeholder="e.g. 450" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-plot-katha" class="block font-bold text-slate-700 mb-1">Katha (Khataha) *</label><input id="kh-lfd-plot-katha" type="number" step="any" min="0" required value="${esc(pd.katha)}" placeholder="e.g. 4.5" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-plot-rate" class="block font-bold text-slate-700 mb-1">Rate per Katha (₹) *</label><input id="kh-lfd-plot-rate" type="number" step="any" min="0" required value="${esc(pd.ratePerKatha)}" placeholder="e.g. 250000" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-plot-total" class="block font-bold text-slate-700 mb-1">Plot Total Value (Katha × Rate)</label><input id="kh-lfd-plot-total" type="number" step="any" min="0" value="${autoPlotTotal > 0 ? autoPlotTotal : esc(pd.plotTotalValue)}" placeholder="Auto-calculated or custom ₹" class="w-full h-10 rounded-xl px-3 text-sm font-mono font-bold" /></div>
-            <div><label for="kh-lfd-plot-orig-dec" class="block font-bold text-slate-700 mb-1">Decimal (Original Area)</label><input id="kh-lfd-plot-orig-dec" type="number" step="any" min="0" value="${esc(pd.originalDecimal)}" placeholder="e.g. 14.5" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-plot-surv-dec" class="block font-bold text-slate-700 mb-1">New Decimal After Survey</label><input id="kh-lfd-plot-surv-dec" type="number" step="any" min="0" value="${esc(pd.surveyDecimal)}" placeholder="e.g. 14.2" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-          </div>
-        </div>
-        <div class="space-y-3 pt-2 border-t border-slate-200">
-          <div class="text-xs font-extrabold uppercase tracking-wider text-blue-700">Section 2 — Dakhil-Kharij (Mutation), Malguzari Tax &amp; Document Vault</div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div>
-              <label for="kh-lfd-plot-mutation" class="block font-bold text-slate-700 mb-1">Dakhil-Kharij (Mutation) Status</label>
-              <select id="kh-lfd-plot-mutation" class="w-full h-10 rounded-xl px-3 text-sm">
-                ${["Completed (Mutated in Jamabandi)", "Pending", "Applied / Under Verification", "Objection / Disputed", "Not Required"]
-                  .map((opt) => `<option value="${esc(opt)}" ${pd.mutationStatus === opt ? "selected" : ""}>${esc(opt)}</option>`)
-                  .join("")}
-              </select>
-            </div>
-            <div><label for="kh-lfd-plot-jamabandi" class="block font-bold text-slate-700 mb-1">Jamabandi / Register-II No.</label><input id="kh-lfd-plot-jamabandi" type="text" value="${esc(pd.jamabandiNo)}" placeholder="e.g. JB-204 / Vol-II" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-plot-malguzari-year" class="block font-bold text-slate-700 mb-1">Last Paid Malguzari Rasid Year</label><input id="kh-lfd-plot-malguzari-year" type="text" value="${esc(pd.lastMalguzariYear)}" placeholder="e.g. 2025-26" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div class="sm:col-span-3"><label for="kh-lfd-plot-notes" class="block font-bold text-slate-700 mb-1">Plot Notes / Boundary Remarks</label><textarea id="kh-lfd-plot-notes" rows="2" placeholder="Chauhaddi (North/South/East/West) or remarks..." class="w-full rounded-xl px-3 py-2 text-sm resize-none">${esc(pd.plotNotes)}</textarea></div>
-            <div class="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div><label for="kh-lfd-plot-kewala" class="block font-bold text-slate-700 mb-1">Kewala / Sale Deed Doc Link</label><input id="kh-lfd-plot-kewala" type="url" value="${esc(pd.kewalaLink)}" placeholder="https://drive.google.com/..." class="w-full h-10 rounded-xl px-3 text-xs font-mono" /></div>
-              <div><label for="kh-lfd-plot-khatiyan" class="block font-bold text-slate-700 mb-1">Khatiyan / Register-II Link</label><input id="kh-lfd-plot-khatiyan" type="url" value="${esc(pd.khatiyanLink)}" placeholder="https://drive.google.com/..." class="w-full h-10 rounded-xl px-3 text-xs font-mono" /></div>
-              <div><label for="kh-lfd-plot-malguzari-link" class="block font-bold text-slate-700 mb-1">Malguzari Rasid / LPC Link</label><input id="kh-lfd-plot-malguzari-link" type="url" value="${esc(pd.malguzariLink)}" placeholder="https://drive.google.com/..." class="w-full h-10 rounded-xl px-3 text-xs font-mono" /></div>
-              <div><label for="kh-lfd-plot-map-link" class="block font-bold text-slate-700 mb-1">Plot Map / Boundary Sketch Link</label><input id="kh-lfd-plot-map-link" type="url" value="${esc(pd.plotMapLink)}" placeholder="https://drive.google.com/..." class="w-full h-10 rounded-xl px-3 text-xs font-mono" /></div>
-            </div>
-          </div>
-        </div>
-        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200">
-          <button type="button" data-lfd-action="cancel-form" class="h-10 px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">Cancel</button>
-          <button type="submit" ${lfd.saving ? "disabled" : ""} data-testid="lfd-save-plot-btn" class="h-10 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center gap-2 shadow-md shadow-emerald-600/20 cursor-pointer">
-            ${iconHtml("save", "h-4 w-4")}
-            <span>${lfd.saving ? "Saving..." : "Save Land Plot to Registry"}</span>
-          </button>
-        </div>
-      </form>`;
-  } else if (activeForm === "partners") {
-    formHtml = `
-      <div data-testid="lfd-form-partners" class="kh-lfd-card rounded-2xl p-5 space-y-5 border-2 border-orange-400/50">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <div>
-            <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Manage Farming Partners — Save Once, Allot Any Number of Plots</h3>
-            <p class="text-xs text-slate-500">Saved directly in Google Sheet <span class="font-mono font-bold text-slate-700">Farming_Partners</span></p>
-          </div>
-          <button type="button" data-lfd-action="cancel-form" class="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">Close Form</button>
-        </div>
-        <form id="kh-lfd-partner-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          <div><label for="kh-lfd-partner-name" class="block font-bold text-slate-700 mb-1">Partner Name (Farmer) *</label><input id="kh-lfd-partner-name" type="text" required value="${esc(prd.partnerName)}" placeholder="e.g. Suresh Mahto" class="w-full h-10 rounded-xl px-3 text-sm" /></div>
-          <div><label for="kh-lfd-partner-aadhaar" class="block font-bold text-slate-700 mb-1">Aadhaar Number (XXXX-XXXX-XXXX)</label><input id="kh-lfd-partner-aadhaar" type="text" value="${esc(prd.aadhaarNumber)}" placeholder="XXXX-XXXX-XXXX" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-          <div><label for="kh-lfd-partner-mobile" class="block font-bold text-slate-700 mb-1">Mobile Number (+91, 10-digit)</label><input id="kh-lfd-partner-mobile" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" data-kh-phone-input="true" value="${esc(formatIndianPhoneDisplay(prd.mobileNumber))}" placeholder="+91 9876543210" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-          <div class="sm:col-span-2"><label for="kh-lfd-partner-address" class="block font-bold text-slate-700 mb-1">Complete Address (Village, Post, PS, District)</label><input id="kh-lfd-partner-address" type="text" value="${esc(prd.completeAddress)}" placeholder="Village, Post, PS, District" class="w-full h-10 rounded-xl px-3 text-sm" /></div>
-          <div><label for="kh-lfd-partner-notes" class="block font-bold text-slate-700 mb-1">Notes (Optional)</label><input id="kh-lfd-partner-notes" type="text" value="${esc(prd.notes)}" placeholder="Optional remarks" class="w-full h-10 rounded-xl px-3 text-sm" /></div>
-          <div class="sm:col-span-2 lg:col-span-3 flex items-center justify-end gap-2.5 pt-1">
-            ${lfd.editingPartnerId ? `<button type="button" data-lfd-action="reset-partner-edit" class="h-10 px-4 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer">Cancel Edit</button>` : ""}
-            <button type="submit" ${lfd.saving ? "disabled" : ""} data-testid="lfd-save-partner-btn" class="h-10 px-6 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center gap-2 shadow-md shadow-orange-500/25 cursor-pointer">
-              ${iconHtml("user-plus", "h-4 w-4")}
-              <span>${lfd.saving ? "Saving..." : lfd.editingPartnerId ? "Update Farming Partner" : "Save Farming Partner"}</span>
-            </button>
-          </div>
-        </form>
-        <div class="space-y-2 pt-2 border-t border-slate-200" data-testid="lfd-partners-list">
-          <div class="text-xs font-extrabold text-slate-700">Saved Farming Partners (${partners.length})</div>
-          ${
-            partners.length
-              ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  ${partners
-                    .map((pt) => {
-                      const ptAllotCount = allotments.filter((a) => a.partnerId === pt.id).length;
-                      return `
-                        <div class="kh-lfd-subcard rounded-xl p-3 flex items-start justify-between gap-3">
-                          <div class="min-w-0">
-                            <div class="flex items-center gap-2">
-                              <span class="text-xs font-extrabold text-slate-900">${esc(pt.partnerName)}</span>
-                              <span class="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-800">${ptAllotCount} Allotment${ptAllotCount === 1 ? "" : "s"}</span>
-                            </div>
-                            <div class="text-[11px] font-mono text-slate-600 mt-0.5">${esc(pt.mobileNumber || "No Mobile")} · Aadhaar: ${esc(pt.aadhaarNumber || "-")}</div>
-                            <div class="text-[11px] text-slate-600 truncate">${esc(pt.completeAddress || "No address saved")}</div>
-                            ${pt.notes ? `<div class="text-[10px] text-slate-500 mt-0.5">${esc(pt.notes)}</div>` : ""}
-                          </div>
-                          <div class="flex items-center gap-1 shrink-0">
-                            <button type="button" data-lfd-edit-partner="${esc(pt.id)}" class="h-7 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer">Edit</button>
-                            <button type="button" data-lfd-delete-partner="${esc(pt.id)}" class="h-7 px-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer">${iconHtml("trash-2", "h-3.5 w-3.5")}</button>
-                          </div>
-                        </div>`;
-                    })
-                    .join("")}
-                </div>`
-              : `<p class="text-xs text-slate-500 py-3">No farming partners saved yet. Add a partner above.</p>`
-          }
-        </div>
-      </div>`;
-  } else if (activeForm === "allotLand") {
-    const suggestedShare = computeSuggestedOwnerCropShare(ad.harvestGross, ad.inputCost, ad.bataiLeaseMode);
-    const displayedOwnerShare = ad.ownerNetShareManual ? ad.ownerNetShare : (ad.harvestGross || ad.inputCost ? suggestedShare : ad.ownerNetShare);
-    formHtml = `
-      <form id="kh-lfd-allotment-form" data-testid="lfd-form-allot-land" class="kh-lfd-card rounded-2xl p-5 space-y-5 border-2 border-blue-500/45">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <div>
-            <h3 class="text-sm sm:text-base font-extrabold text-slate-900">${lfd.editingAllotmentId ? "Edit Land Allotment & Settlement" : "Allot Land to Partner — Multi-Plot Selection & Total-Land Calculation"}</h3>
-            <p class="text-xs text-slate-500">Saved in Google Sheet <span class="font-mono font-bold text-slate-700">Land_Allotments</span> and auto-updates <span class="font-mono font-bold text-slate-700">Land_Plots</span> status</p>
-          </div>
-          <button type="button" data-lfd-action="cancel-form" class="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">Close Form</button>
-        </div>
-        <div class="space-y-2.5">
-          <div class="text-xs font-extrabold uppercase tracking-wider text-blue-700">Step 1 — Select Farming Partner</div>
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <select id="kh-lfd-allot-partner" required class="flex-1 h-10 rounded-xl px-3 text-sm font-semibold">
-              <option value="">Choose Partner *</option>
-              ${partners
-                .map((pt) => `<option value="${esc(pt.id)}" ${ad.partnerId === pt.id ? "selected" : ""}>${esc(pt.partnerName)}${pt.mobileNumber ? ` — ${esc(pt.mobileNumber)}` : ""}${pt.completeAddress ? ` (${esc(pt.completeAddress)})` : ""}</option>`)
-                .join("")}
-            </select>
-            <button type="button" data-lfd-form="partners" class="h-10 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer">
-              ${iconHtml("users", "h-4 w-4")}
-              <span>+ Add New Partner</span>
-            </button>
-          </div>
-        </div>
-        <div class="space-y-2.5 pt-2 border-t border-slate-200">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-xs font-extrabold uppercase tracking-wider text-blue-700">Step 2 — Select One or More Entered Plots to Allot</div>
-            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <input id="kh-lfd-allot-plot-search" type="text" value="${esc(ad.plotSearch)}" placeholder="Filter plots..." class="h-9 flex-1 sm:w-52 rounded-xl px-3 text-xs" />
-              <select id="kh-lfd-allot-plot-status" class="h-9 rounded-xl px-3 text-xs font-semibold">
-                <option value="all" ${ad.plotStatusFilter === "all" ? "selected" : ""}>All Plots</option>
-                <option value="available" ${ad.plotStatusFilter === "available" ? "selected" : ""}>Available Only</option>
-                <option value="allotted" ${ad.plotStatusFilter === "allotted" ? "selected" : ""}>Allotted Only</option>
-              </select>
-            </div>
-          </div>
-          <div id="kh-lfd-allot-plot-picker" class="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-60 overflow-y-auto p-1">
-            ${renderAllotmentPlotPickerHtml()}
-          </div>
-        </div>
-        <div class="space-y-3 pt-2 border-t border-slate-200">
-          <div class="text-xs font-extrabold uppercase tracking-wider text-blue-700">Step 3 — Live Calculation From Total Allotted Land</div>
-          <div id="kh-lfd-allot-live-badges">${renderAllotmentLiveBadgesHtml()}</div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
-            <div>
-              <label for="kh-lfd-allot-rate-mode" class="block font-bold text-slate-700 mb-1">Rate Mode</label>
-              <select id="kh-lfd-allot-rate-mode" class="w-full h-10 rounded-xl px-3 text-xs font-semibold">
-                ${["Use Each Plot's Saved Rate", "Custom Flat Rate per Katha", "Custom Lump Sum Land Value"]
-                  .map((rm) => `<option value="${esc(rm)}" ${ad.rateMode === rm ? "selected" : ""}>${esc(rm)}</option>`)
-                  .join("")}
-              </select>
-            </div>
-            ${
-              ad.rateMode === "Custom Flat Rate per Katha"
-                ? `<div><label for="kh-lfd-allot-custom-rate" class="block font-bold text-slate-700 mb-1">Custom Rate per Katha (₹)</label><input id="kh-lfd-allot-custom-rate" type="number" step="any" min="0" value="${esc(ad.customRatePerKatha)}" placeholder="e.g. 220000" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>`
-                : ad.rateMode === "Custom Lump Sum Land Value"
-                ? `<div><label for="kh-lfd-allot-custom-total" class="block font-bold text-slate-700 mb-1">Custom Total Land Value (₹)</label><input id="kh-lfd-allot-custom-total" type="number" step="any" min="0" value="${esc(ad.customTotalLandValue)}" placeholder="e.g. 1500000" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>`
-                : ""
-            }
-            <div><label for="kh-lfd-allot-paid" class="block font-bold text-slate-700 mb-1">Total Paid by Partner (₹)</label><input id="kh-lfd-allot-paid" type="number" step="any" min="0" value="${esc(ad.totalPaid)}" placeholder="0" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-allot-adjusted" class="block font-bold text-slate-700 mb-1">Total Adjusted Amount (₹)</label><input id="kh-lfd-allot-adjusted" type="number" step="any" min="0" value="${esc(ad.totalAdjusted)}" placeholder="0" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-allot-date" class="block font-bold text-slate-700 mb-1">Payment / Allotment Date</label><input id="kh-lfd-allot-date" type="date" value="${esc(ad.allotmentDate || getISTDateString())}" class="w-full h-10 rounded-xl px-3 text-xs font-mono" /></div>
-            <div>
-              <label for="kh-lfd-allot-season" class="block font-bold text-slate-700 mb-1">Crop Season</label>
-              <select id="kh-lfd-allot-season" class="w-full h-10 rounded-xl px-3 text-xs font-semibold">
-                ${["Kharif (Paddy / Dhan)", "Rabi (Wheat / Gehu)", "Zaid (Summer / Vegetables)", "Annual / Multi-Season"]
-                  .map((cs) => `<option value="${esc(cs)}" ${ad.cropSeason === cs ? "selected" : ""}>${esc(cs)}</option>`)
-                  .join("")}
-              </select>
-            </div>
-            <div>
-              <label for="kh-lfd-allot-batai" class="block font-bold text-slate-700 mb-1">Batai / Lease Mode</label>
-              <select id="kh-lfd-allot-batai" class="w-full h-10 rounded-xl px-3 text-xs font-semibold">
-                ${["50-50 Batai (Half Share)", "Fixed Cash Lease (Thika)", "60-40 Crop Share", "One-Third Owner Share"]
-                  .map((bm) => `<option value="${esc(bm)}" ${ad.bataiLeaseMode === bm ? "selected" : ""}>${esc(bm)}</option>`)
-                  .join("")}
-              </select>
-            </div>
-            <div><label for="kh-lfd-allot-harvest" class="block font-bold text-slate-700 mb-1">Combined Harvest Gross (₹)</label><input id="kh-lfd-allot-harvest" type="number" step="any" min="0" value="${esc(ad.harvestGross)}" placeholder="0" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-allot-input-cost" class="block font-bold text-slate-700 mb-1">Combined Input Cost (₹)</label><input id="kh-lfd-allot-input-cost" type="number" step="any" min="0" value="${esc(ad.inputCost)}" placeholder="0" class="w-full h-10 rounded-xl px-3 text-sm font-mono" /></div>
-            <div><label for="kh-lfd-allot-owner-share" class="block font-bold text-slate-700 mb-1">Owner Net Crop Share (₹)</label><input id="kh-lfd-allot-owner-share" type="number" step="any" min="0" value="${esc(displayedOwnerShare)}" placeholder="0" class="w-full h-10 rounded-xl px-3 text-sm font-mono font-bold" /></div>
-            <div class="sm:col-span-2 lg:col-span-3"><label for="kh-lfd-allot-notes" class="block font-bold text-slate-700 mb-1">Settlement / Allotment Notes</label><input id="kh-lfd-allot-notes" type="text" value="${esc(ad.notes)}" placeholder="Remarks on Batai split, advance adjustment, crop share..." class="w-full h-10 rounded-xl px-3 text-sm" /></div>
-          </div>
-        </div>
-        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200">
-          <button type="button" data-lfd-action="cancel-form" class="h-10 px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">Cancel</button>
-          <button type="submit" ${lfd.saving ? "disabled" : ""} data-testid="lfd-save-allotment-btn" class="h-10 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center gap-2 shadow-md shadow-blue-600/25 cursor-pointer">
-            ${iconHtml("check-circle-2", "h-4 w-4")}
-            <span>${lfd.saving ? "Saving..." : "Save Land Allotment & Total Calculations"}</span>
-          </button>
-        </div>
-      </form>`;
+  const view = lfd.landView || "dashboard";
+  let bodyHtml = "";
+  if (view === "create") {
+    bodyHtml = renderLandCreatePlotViewHtml();
+  } else if (view === "detail") {
+    bodyHtml = renderLandPlotDetailsViewHtml();
+  } else if (view === "archive") {
+    bodyHtml = renderLandFormerBataidarsArchiveViewHtml();
+  } else {
+    bodyHtml = renderLandDashboardViewHtml();
   }
-  return `
-    <div class="space-y-5" data-testid="lfd-panel-land">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Land Records (Khyat / Khet), Partners &amp; Allotment Ledger</h3>
-          <p class="text-xs text-slate-600">Master land registry, farming partners, multi-plot allotments, and crop/settlement tracking</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" data-lfd-form="addPlot" data-testid="lfd-btn-add-plot" class="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer ${activeForm === "addPlot" ? "ring-2 ring-emerald-400" : ""}">
-            ${iconHtml("map-pin", "h-4 w-4")}
-            <span>+ Add Land / Plot</span>
-          </button>
-          <button type="button" data-lfd-form="partners" data-testid="lfd-btn-partners" class="h-10 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer ${activeForm === "partners" ? "ring-2 ring-orange-300" : ""}">
-            ${iconHtml("users", "h-4 w-4")}
-            <span>Partners (${partners.length})</span>
-          </button>
-          <button type="button" data-lfd-form="allotLand" data-testid="lfd-btn-allot-land" class="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 kh-lfd-solid-text text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer ${activeForm === "allotLand" ? "ring-2 ring-blue-300" : ""}">
-            ${iconHtml("git-merge", "h-4 w-4")}
-            <span>Allot Land to Partner</span>
-          </button>
-        </div>
-      </div>
-      ${formHtml}
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5" data-testid="lfd-land-summary-cards">
-        <div class="kh-lfd-card rounded-2xl p-4">
-          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">TOTAL ENTERED PLOTS</div>
-          <div class="text-2xl font-extrabold font-mono text-slate-900 mt-1">${summary.totalPlots}</div>
-          <div class="text-xs font-semibold text-slate-600 mt-1">Allotted: <span class="text-amber-700 font-bold">${summary.allottedPlotCount}</span> · Available: <span class="text-emerald-700 font-bold">${summary.availablePlotCount}</span></div>
-        </div>
-        <div class="kh-lfd-card rounded-2xl p-4">
-          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">TOTAL LAND &amp; VALUE</div>
-          <div class="text-xl font-extrabold font-mono text-emerald-700 mt-1">₹${formatINR(summary.totalLandValue)}</div>
-          <div class="text-xs font-mono font-semibold text-slate-600 mt-1">${summary.totalKatha} Katha · ${summary.totalDecimal} Dec</div>
-        </div>
-        <div class="kh-lfd-card rounded-2xl p-4">
-          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">FARMING PARTNERS</div>
-          <div class="text-lg font-extrabold font-mono text-slate-900 mt-1">Active: ${summary.activePartnersCount} / Saved: ${summary.savedPartnersCount}</div>
-          <div class="text-xs font-semibold text-slate-600 mt-1">Paid: <span class="text-emerald-700">${summary.paidCount}</span> · Partial: <span class="text-amber-700">${summary.partialCount}</span> · Unpaid: <span class="text-rose-700">${summary.unpaidCount}</span></div>
-        </div>
-        <div class="kh-lfd-card rounded-2xl p-4">
-          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">ALLOTTED SETTLEMENT</div>
-          <div class="text-xl font-extrabold font-mono text-blue-700 mt-1">₹${formatINR(summary.totalSettled)}</div>
-          <div class="text-xs font-mono font-semibold text-rose-700 mt-1">Pending Bal: ₹${formatINR(summary.totalPendingBalance)}</div>
-        </div>
-      </div>
-      <div class="space-y-3">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Land ledger views">
-            ${ledgerTabs
-              .map((st) => {
-                const isSel = (lfd.ledgerSubTab || "partner") === st.id;
-                return `<button type="button" role="tab" aria-selected="${isSel}" data-lfd-subtab="${st.id}" data-testid="lfd-subtab-${st.id}" class="h-9 px-3.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${isSel ? "kh-lfd-tab-active" : "kh-lfd-tab-idle"}">${st.label}</button>`;
-              })
-              .join("")}
-          </div>
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <input id="kh-lfd-ledger-search" type="text" value="${esc(lfd.ledgerSearch)}" placeholder="Search Place, Khata, Keshra, Owner, Partner..." class="h-9 sm:w-72 rounded-xl px-3 text-xs" />
-            <select id="kh-lfd-ledger-filter" class="h-9 rounded-xl px-3 text-xs font-semibold">
-              <option value="all" ${lfd.ledgerFilter === "all" ? "selected" : ""}>All Partners &amp; Plots</option>
-              <option value="status:available" ${lfd.ledgerFilter === "status:available" ? "selected" : ""}>Status: Available Plots</option>
-              <option value="status:allotted" ${lfd.ledgerFilter === "status:allotted" ? "selected" : ""}>Status: Allotted Plots</option>
-              <option value="status:paid" ${lfd.ledgerFilter === "status:paid" ? "selected" : ""}>Settlement: Paid</option>
-              <option value="status:partial" ${lfd.ledgerFilter === "status:partial" ? "selected" : ""}>Settlement: Partial</option>
-              <option value="status:unpaid" ${lfd.ledgerFilter === "status:unpaid" ? "selected" : ""}>Settlement: Unpaid</option>
-              ${partners
-                .map((pt) => `<option value="partner:${esc(pt.id)}" ${lfd.ledgerFilter === `partner:${pt.id}` ? "selected" : ""}>Partner: ${esc(pt.partnerName)}</option>`)
-                .join("")}
-            </select>
-          </div>
-        </div>
-        <div id="kh-lfd-ledger-list-slot">${renderLandLedgerContentHtml()}</div>
-      </div>
-    </div>`;
+  return `<div data-testid="lfd-panel-land">${bodyHtml}</div>`;
 }
+
 
 function renderFixedDepositTabHtml(properties, bills) {
   const lfd = state.landFd;
@@ -919,7 +990,7 @@ function renderLandAndFdModal(properties, bills) {
           <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Land Records and Fixed Deposit sections">
             <button type="button" role="tab" aria-selected="${activeTab === "land"}" data-lfd-tab="land" data-testid="lfd-tab-land" class="h-9 sm:h-10 px-3.5 sm:px-5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition cursor-pointer ${activeTab === "land" ? "kh-lfd-tab-active" : "kh-lfd-tab-idle"}">
               ${iconHtml("map", "h-4 w-4")}
-              <span>Land Records (Khyat)</span>
+              <span>Land Record</span>
             </button>
             <button type="button" role="tab" aria-selected="${activeTab === "fd"}" data-lfd-tab="fd" data-testid="lfd-tab-fd" class="h-9 sm:h-10 px-3.5 sm:px-5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition cursor-pointer ${activeTab === "fd" ? "kh-lfd-tab-active" : "kh-lfd-tab-idle"}">
               ${iconHtml("landmark", "h-4 w-4")}

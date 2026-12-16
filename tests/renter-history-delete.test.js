@@ -224,3 +224,146 @@ test("deleting a live synthetic Active record resets flat to Vacant and deletes 
   assert.deepEqual(Array.from(res.nextWorkspace.usedUniqueIds), []);
   assert.deepEqual(Array.from(res.nextWorkspace.usedUniqueIdRecords), []);
 });
+
+test("Delete button is moved from Left renter history card into View Profile modal to the left of Reactivate Renter", () => {
+  const ctx = {
+    console,
+    Math,
+    Date,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    RegExp,
+    JSON,
+    Intl,
+    URL,
+    window: {},
+    IST_TIMEZONE: "Asia/Kolkata",
+    IST_OFFSET_MS: 19800000,
+    MONTH_KEY_RE: /^(\d{4})-(0[1-9]|1[0-2])$/,
+    DATE_RE: /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/,
+    EMPTY_WORKSPACE: {
+      properties: [],
+      flats: [],
+      bills: [],
+      renterHistory: [],
+      expenses: [],
+      messages: [],
+      notifications: [],
+      usedUniqueIds: [],
+      usedUniqueIdRecords: [],
+    },
+    EMPTY_RESET_CHECKLIST: { fan: 0, light: 0, ac: 0, geyser: 0, keys: 0 },
+    STORAGE_KEYS: { LOCAL_CONTACT_SETTINGS: "kh_contact_settings" },
+    loadLocalFallback: (_k, defVal) => defVal,
+    iconHtml: (name) => `<i data-icon="${name}"></i>`,
+    resolveRenterAvatarUrl: (u) => u || "",
+    state: {
+      selectedPropertyId: "prop_1",
+      selectedFlatId: "flat_1",
+      flatActiveTab: "renterHistory",
+      rhSearch: "",
+      rhExpandedId: null,
+      rhViewingProfile: null,
+      rhLeaveReasonEditing: false,
+      rhLeaveReasonDraft: "",
+      rhLeaveReasonSaving: false,
+      rhLeaveReasonError: "",
+      rhReactivateModal: null,
+      rhEditingDraft: null,
+      landFd: {},
+      adminPanel: {
+        reminderDraft: { title: "", description: "", target: "all", monthKey: "2026-12", reminderDate: "2026-12-05" },
+        contactDraft: { name: "", phone: "", email: "", secondaryPhone: "", address: "" },
+      },
+      workspace: {
+        properties: [{ id: "prop_1", name: "Sunrise Apartments" }],
+        flats: [
+          {
+            id: "flat_1",
+            propertyId: "prop_1",
+            flatName: "Flat 101",
+            renterName: "Amit Kumar",
+            renterStatus: "Active",
+            uniqueId: "RNT-002",
+            renterId: "RNT-002",
+          },
+          {
+            id: "flat_2",
+            propertyId: "prop_1",
+            flatName: "Flat 102",
+            renterName: "",
+            renterStatus: "Vacant",
+          },
+        ],
+        bills: [],
+        renterHistory: [
+          {
+            id: "hist_active_amit",
+            propertyId: "prop_1",
+            propertyName: "Sunrise Apartments",
+            flatId: "flat_1",
+            flatName: "Flat 101",
+            uniqueId: "RNT-002",
+            renterId: "RNT-002",
+            renterName: "Amit Kumar",
+            status: "Active",
+          },
+          {
+            id: "hist_left_rahul",
+            propertyId: "prop_1",
+            propertyName: "Sunrise Apartments",
+            flatId: "flat_1",
+            flatName: "Flat 101",
+            uniqueId: "RNT-001",
+            renterId: "RNT-001",
+            renterName: "Rahul Verma",
+            status: "Left",
+            endDate: "2025-11-30",
+          },
+        ],
+        expenses: [],
+        messages: [],
+        notifications: [],
+        usedUniqueIds: ["RNT-001", "RNT-002"],
+        usedUniqueIdRecords: [],
+      },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "utils.js"), "utf8"), ctx, { filename: "js/utils.js" });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "page-flat.js"), "utf8"), ctx, { filename: "js/page-flat.js" });
+
+  const prop = ctx.state.workspace.properties[0];
+  const flat = ctx.state.workspace.flats[0];
+  const leftProf = ctx.state.workspace.renterHistory[1];
+
+  const htmlList = ctx.renderTabRenterHistory(prop, flat);
+  const leftCardStart = htmlList.indexOf('data-testid="rh-card-hist_left_rahul"');
+  const activeCardStart = htmlList.indexOf('data-testid="rh-card-hist_active_amit"');
+  assert.ok(activeCardStart > -1 && leftCardStart > activeCardStart);
+
+  const activeCardSlice = htmlList.slice(activeCardStart, leftCardStart);
+  assert.match(activeCardSlice, /data-testid="rh-delete-profile-hist_active_amit"/);
+
+  const leftCardSlice = htmlList.slice(leftCardStart);
+  assert.doesNotMatch(leftCardSlice, /data-testid="rh-delete-profile-hist_left_rahul"/);
+  assert.match(leftCardSlice, /data-testid="rh-view-profile-hist_left_rahul"/);
+  assert.match(leftCardSlice, /data-testid="rh-edit-profile-hist_left_rahul"/);
+
+  ctx.state.rhViewingProfile = leftProf;
+  const htmlModal = ctx.renderTabRenterHistory(prop, flat);
+  const modalStart = htmlModal.indexOf('data-testid="rh-view-profile-modal"');
+  assert.ok(modalStart > -1);
+  const modalSlice = htmlModal.slice(modalStart);
+  const deleteIdx = modalSlice.indexOf('data-testid="rh-delete-profile-hist_left_rahul"');
+  const reactivateIdx = modalSlice.indexOf('data-testid="rh-reactivate-renter-btn"');
+  const closeIdx = modalSlice.indexOf('data-action="close-rh-view"');
+  assert.ok(deleteIdx > -1, "Delete button should appear in View Profile modal");
+  assert.ok(reactivateIdx > -1, "Reactivate Renter button should appear in View Profile modal");
+  assert.ok(deleteIdx < reactivateIdx && reactivateIdx < closeIdx, "Delete should appear to the left of Reactivate Renter and before Close button");
+});
+

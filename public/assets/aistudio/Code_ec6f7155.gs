@@ -46,8 +46,8 @@ var SHEET_NAMES = {
   MAINTENANCE_TICKETS: "MaintenanceTickets",
   CONTACT_SETTINGS: "ContactSettings",
   LAND_PLOTS: "Land_Plots",
-  FARMING_PARTNERS: "Farming_Partners",
-  LAND_ALLOTMENTS: "Land_Allotments",
+  LAND_RECEIPTS: "Land_Receipts",
+  FORMER_BATAIDARS: "Former_Bataidars",
   FD_PORTFOLIO: "FD_Portfolio",
 };
 
@@ -353,58 +353,72 @@ var SHEET_HEADERS = {
   ],
   Land_Plots: [
     "Plot_ID",
-    "Original_Owner",
-    "Place_Mauza",
-    "Khata_No",
-    "Keshra_No",
-    "Katha",
-    "Rate_Per_Katha",
-    "Plot_Total_Value",
-    "Original_Decimal",
-    "Survey_Decimal",
-    "Mutation_Status",
-    "Jamabandi_No",
-    "Last_Malguzari_Year",
-    "Plot_Notes",
-    "Kewala_Link",
-    "Khatiyan_Link",
-    "Malguzari_Link",
-    "Plot_Map_Link",
-    "Status",
+    "Owner_Name",
+    "Location",
+    "Location_Nickname",
+    "Area_Decimal",
+    "Old_Khata_No",
+    "Old_Khesra_No",
+    "New_Khata_No",
+    "New_Khesra_No",
+    "Bataidar_Session_ID",
+    "Bataidar_Name",
+    "Bataidar_Aadhaar",
+    "Bataidar_Mobile",
+    "Bataidar_Address",
+    "Bataidar_Rate_Per_Decimal",
+    "Bataidar_Notes",
+    "Bataidar_Rate_History",
+    "Bataidar_Assigned_At",
     "Created_At",
+    "Updated_At",
   ],
-  Farming_Partners: [
-    "Partner_ID",
-    "Partner_Name",
+  Land_Receipts: [
+    "Receipt_ID",
+    "Plot_ID",
+    "Bataidar_Session_ID",
+    "Bataidar_Name",
+    "Bataidar_Mobile",
+    "Period_Label",
+    "Payment_Date",
+    "Payment_Mode",
+    "Payment_Status",
+    "Plot_Area_Decimal_Snapshot",
+    "Rate_Per_Decimal_Snapshot",
+    "Total_Bill_Amount",
+    "Amount_Paid",
+    "Due_Amount",
+    "Advance_Amount",
+    "Balance_Type",
+    "Balance_Amount",
+    "Created_At",
+    "Created_At_Ms",
+    "Updated_At",
+  ],
+  Former_Bataidars: [
+    "Archive_ID",
+    "Bataidar_Session_ID",
+    "Plot_ID",
+    "Plot_Owner_Name",
+    "Plot_Location",
+    "Plot_Nickname",
+    "Area_Decimal",
+    "Bataidar_Name",
     "Aadhaar_Number",
     "Mobile_Number",
-    "Complete_Address",
+    "Address",
     "Notes",
-    "Created_At",
-  ],
-  Land_Allotments: [
-    "Allotment_ID",
-    "Partner_ID",
-    "Partner_Name",
-    "Allotted_Plot_IDs",
-    "Allotted_Plot_Summary",
-    "Total_Katha",
-    "Total_Decimal",
-    "Total_Land_Value",
-    "Rate_Mode",
+    "Last_Rate_Per_Decimal",
+    "Rate_History",
+    "Total_Billed",
     "Total_Paid",
-    "Total_Adjusted",
-    "Net_Settled",
-    "Balance_Amount",
-    "Settlement_Status",
-    "Allotment_Date",
-    "Crop_Season",
-    "Batai_Lease_Mode",
-    "Harvest_Gross",
-    "Input_Cost",
-    "Owner_Net_Share",
-    "Notes",
-    "Created_At",
+    "Due_Amount",
+    "Advance_Amount",
+    "Balance_Type",
+    "Receipt_Count",
+    "Assigned_At",
+    "Removed_At",
+    "Removed_At_Ms",
   ],
   FD_Portfolio: [
     "Entry_ID",
@@ -2086,64 +2100,57 @@ function handleWriteActionLocked_(action, body) {
       return { ok: true, scopeKey: scopeKey, data: readContactSettings_() };
     }
 
-    /* ----- LAND RECORDS (KHYAT) & FIXED DEPOSIT (FD) PURE ROW/COLUMN ACTIONS ----- */
-    case "save_land_plot": {
+    /* ----- LAND RECORD (REBUILT V2) & FIXED DEPOSIT (FD) PURE ROW/COLUMN ACTIONS ----- */
+    case "save_land_plot_v2": {
       var plotObj = body.plot || body;
       var plotId = String(plotObj.id || plotObj.plotId || ("PLT_" + Date.now())).trim();
       upsertRowDynamic_(
         SHEET_NAMES.LAND_PLOTS,
         "Plot_ID",
         plotId,
-        landPlotToFields_(plotObj, plotId)
+        landPlotV2ToFields_(plotObj, plotId)
       );
       return { ok: true, id: plotId, data: getLandAndFdData_() };
     }
 
-    case "delete_land_plot": {
+    case "delete_land_plot_v2": {
       var delPlotId = String(body.plotId || body.id || "").trim();
       if (!delPlotId) return { ok: false, error: "Missing plotId." };
       deleteRowsByColumnValue_(SHEET_NAMES.LAND_PLOTS, "Plot_ID", delPlotId);
+      deleteRowsByColumnValue_(SHEET_NAMES.LAND_RECEIPTS, "Plot_ID", delPlotId);
       return { ok: true, id: delPlotId, data: getLandAndFdData_() };
     }
 
-    case "save_farming_partner": {
-      var partnerObj = body.partner || body;
-      var partnerId = String(partnerObj.id || partnerObj.partnerId || ("PRT_" + Date.now())).trim();
+    case "save_land_receipt_v2": {
+      var recObj = body.receipt || body;
+      var receiptId = String(recObj.id || recObj.receiptId || ("RCPT_" + Date.now())).trim();
       upsertRowDynamic_(
-        SHEET_NAMES.FARMING_PARTNERS,
-        "Partner_ID",
-        partnerId,
-        farmingPartnerToFields_(partnerObj, partnerId)
+        SHEET_NAMES.LAND_RECEIPTS,
+        "Receipt_ID",
+        receiptId,
+        landReceiptV2ToFields_(recObj, receiptId)
       );
-      return { ok: true, id: partnerId, data: getLandAndFdData_() };
+      return { ok: true, id: receiptId, data: getLandAndFdData_() };
     }
 
-    case "delete_farming_partner": {
-      var delPartnerId = String(body.partnerId || body.id || "").trim();
-      if (!delPartnerId) return { ok: false, error: "Missing partnerId." };
-      deleteRowsByColumnValue_(SHEET_NAMES.FARMING_PARTNERS, "Partner_ID", delPartnerId);
-      return { ok: true, id: delPartnerId, data: getLandAndFdData_() };
-    }
-
-    case "save_land_allotment": {
-      var allotObj = body.allotment || body;
-      var allotId = String(allotObj.id || allotObj.allotmentId || ("ALT_" + Date.now())).trim();
+    case "archive_former_bataidar_v2": {
+      var archObj = body.archiveRecord || body;
+      var archiveId = String(archObj.id || archObj.archiveId || ("FBAT_" + Date.now())).trim();
       upsertRowDynamic_(
-        SHEET_NAMES.LAND_ALLOTMENTS,
-        "Allotment_ID",
-        allotId,
-        landAllotmentToFields_(allotObj, allotId)
+        SHEET_NAMES.FORMER_BATAIDARS,
+        "Archive_ID",
+        archiveId,
+        formerBataidarV2ToFields_(archObj, archiveId)
       );
-      syncAllottedPlotStatusesInSheet_();
-      return { ok: true, id: allotId, data: getLandAndFdData_() };
-    }
-
-    case "delete_land_allotment": {
-      var delAllotId = String(body.allotmentId || body.id || "").trim();
-      if (!delAllotId) return { ok: false, error: "Missing allotmentId." };
-      deleteRowsByColumnValue_(SHEET_NAMES.LAND_ALLOTMENTS, "Allotment_ID", delAllotId);
-      syncAllottedPlotStatusesInSheet_();
-      return { ok: true, id: delAllotId, data: getLandAndFdData_() };
+      if (body.updatedPlot && body.updatedPlot.id) {
+        upsertRowDynamic_(
+          SHEET_NAMES.LAND_PLOTS,
+          "Plot_ID",
+          String(body.updatedPlot.id).trim(),
+          landPlotV2ToFields_(body.updatedPlot, body.updatedPlot.id)
+        );
+      }
+      return { ok: true, id: archiveId, data: getLandAndFdData_() };
     }
 
     case "save_fd_entry": {
@@ -6082,42 +6089,62 @@ function getAdminPanelData_() {
 }
 
 /* ============================================================================
- * LAND RECORDS (KHYAT) & FIXED DEPOSIT (FD) — PURE ROW/COLUMN STORAGE
+ * LAND RECORD (V2) & FIXED DEPOSIT (FD) — PURE ROW/COLUMN STORAGE
  * Strictly ZERO JSON strings stored in any cell.
  * ========================================================================== */
 
-function landPlotToFields_(p, plotId) {
-  var katha = Number(p.katha || 0);
-  var rate = Number(p.ratePerKatha || 0);
-  var totalVal = Number(p.plotTotalValue || 0);
-  if (totalVal <= 0 && katha > 0 && rate > 0) {
-    totalVal = Math.round(katha * rate * 100) / 100;
-  }
+function serializeRateHistoryPipe_(list) {
+  if (!Array.isArray(list) || list.length === 0) return "";
+  return list
+    .map(function (item) {
+      var rate = Number((item && item.ratePerDecimal) || 0);
+      var dt = String((item && item.changedAt) || "").trim();
+      return rate + (dt ? " @ " + dt : "");
+    })
+    .join(" | ");
+}
+
+function parseRateHistoryPipe_(rawText) {
+  var text = String(rawText || "").trim();
+  if (!text) return [];
+  return text
+    .split("|")
+    .map(function (seg) {
+      var parts = String(seg || "").trim().split("@");
+      var rate = Number(String(parts[0] || "").trim()) || 0;
+      var dt = parts.length > 1 ? String(parts[1] || "").trim() : "";
+      return { ratePerDecimal: rate, changedAt: dt };
+    })
+    .filter(function (x) { return x.ratePerDecimal >= 0; });
+}
+
+function landPlotV2ToFields_(p, plotId) {
+  var bat = p && p.currentBataidar && p.currentBataidar.name ? p.currentBataidar : null;
   return {
     Plot_ID: String(plotId || p.id || ("PLT_" + Date.now())).trim(),
-    Original_Owner: String(p.originalOwner || "").trim(),
-    Place_Mauza: String(p.placeMauza || "").trim(),
-    Khata_No: String(p.khataNo || "").trim(),
-    Keshra_No: String(p.keshraNo || "").trim(),
-    Katha: katha,
-    Rate_Per_Katha: rate,
-    Plot_Total_Value: totalVal,
-    Original_Decimal: Number(p.originalDecimal || 0),
-    Survey_Decimal: Number(p.surveyDecimal || 0),
-    Mutation_Status: String(p.mutationStatus || "Completed (Mutated in Jamabandi)").trim(),
-    Jamabandi_No: String(p.jamabandiNo || "").trim(),
-    Last_Malguzari_Year: String(p.lastMalguzariYear || "").trim(),
-    Plot_Notes: String(p.plotNotes || "").trim(),
-    Kewala_Link: String(p.kewalaLink || "").trim(),
-    Khatiyan_Link: String(p.khatiyanLink || "").trim(),
-    Malguzari_Link: String(p.malguzariLink || "").trim(),
-    Plot_Map_Link: String(p.plotMapLink || "").trim(),
-    Status: String(p.status || "Available").trim() || "Available",
+    Owner_Name: String(p.ownerName || "").trim(),
+    Location: String(p.location || "").trim(),
+    Location_Nickname: String(p.locationNickname || "").trim(),
+    Area_Decimal: Number(p.areaDecimal || 0),
+    Old_Khata_No: String(p.oldKhataNo || "").trim(),
+    Old_Khesra_No: String(p.oldKhesraNo || "").trim(),
+    New_Khata_No: String(p.newKhataNo || "").trim(),
+    New_Khesra_No: String(p.newKhesraNo || "").trim(),
+    Bataidar_Session_ID: bat ? String(bat.bataidarSessionId || "").trim() : "",
+    Bataidar_Name: bat ? String(bat.name || "").trim() : "",
+    Bataidar_Aadhaar: bat ? String(bat.aadhaar || "").trim() : "",
+    Bataidar_Mobile: bat ? String(bat.mobile || "").trim() : "",
+    Bataidar_Address: bat ? String(bat.address || "").trim() : "",
+    Bataidar_Rate_Per_Decimal: bat ? Number(bat.ratePerDecimal || 0) : 0,
+    Bataidar_Notes: bat ? String(bat.notes || "").trim() : "",
+    Bataidar_Rate_History: bat ? serializeRateHistoryPipe_(bat.rateHistory) : "",
+    Bataidar_Assigned_At: bat ? String(bat.assignedAt || "").trim() : "",
     Created_At: String(p.createdAt || istIsoTimestamp_()).trim(),
+    Updated_At: String(p.updatedAt || istIsoTimestamp_()).trim(),
   };
 }
 
-function readLandPlots_() {
+function readLandPlotsV2_() {
   getOrCreateSheet_(SHEET_NAMES.LAND_PLOTS);
   var rows = readRawSheetMaps_(SHEET_NAMES.LAND_PLOTS);
   var out = [];
@@ -6125,161 +6152,164 @@ function readLandPlots_() {
     var m = rows[i].map || {};
     var id = String(m.Plot_ID || "").trim();
     if (!id) continue;
+    var batName = String(m.Bataidar_Name || "").trim();
+    var currentBataidar = batName
+      ? {
+          bataidarSessionId: String(m.Bataidar_Session_ID || ("BAT_" + id)).trim(),
+          name: batName,
+          aadhaar: String(m.Bataidar_Aadhaar || "").trim(),
+          mobile: String(m.Bataidar_Mobile || "").trim(),
+          address: String(m.Bataidar_Address || "").trim(),
+          ratePerDecimal: Number(m.Bataidar_Rate_Per_Decimal || 0),
+          notes: String(m.Bataidar_Notes || "").trim(),
+          rateHistory: parseRateHistoryPipe_(m.Bataidar_Rate_History),
+          assignedAt: String(m.Bataidar_Assigned_At || "").trim(),
+        }
+      : null;
     out.push({
       id: id,
       plotId: id,
-      originalOwner: String(m.Original_Owner || "").trim(),
-      placeMauza: String(m.Place_Mauza || "").trim(),
-      khataNo: String(m.Khata_No || "").trim(),
-      keshraNo: String(m.Keshra_No || "").trim(),
-      katha: Number(m.Katha || 0),
-      ratePerKatha: Number(m.Rate_Per_Katha || 0),
-      plotTotalValue: Number(m.Plot_Total_Value || 0),
-      originalDecimal: Number(m.Original_Decimal || 0),
-      surveyDecimal: Number(m.Survey_Decimal || 0),
-      mutationStatus: String(m.Mutation_Status || "Pending").trim(),
-      jamabandiNo: String(m.Jamabandi_No || "").trim(),
-      lastMalguzariYear: String(m.Last_Malguzari_Year || "").trim(),
-      plotNotes: String(m.Plot_Notes || "").trim(),
-      kewalaLink: String(m.Kewala_Link || "").trim(),
-      khatiyanLink: String(m.Khatiyan_Link || "").trim(),
-      malguzariLink: String(m.Malguzari_Link || "").trim(),
-      plotMapLink: String(m.Plot_Map_Link || "").trim(),
-      status: String(m.Status || "Available").trim() === "Allotted" ? "Allotted" : "Available",
+      ownerName: String(m.Owner_Name || "").trim(),
+      location: String(m.Location || "").trim(),
+      locationNickname: String(m.Location_Nickname || "").trim(),
+      areaDecimal: Number(m.Area_Decimal || 0),
+      oldKhataNo: String(m.Old_Khata_No || "").trim(),
+      oldKhesraNo: String(m.Old_Khesra_No || "").trim(),
+      newKhataNo: String(m.New_Khata_No || "").trim(),
+      newKhesraNo: String(m.New_Khesra_No || "").trim(),
+      currentBataidar: currentBataidar,
       createdAt: String(m.Created_At || "").trim(),
+      updatedAt: String(m.Updated_At || "").trim(),
     });
   }
   out.reverse();
   return out;
 }
 
-function farmingPartnerToFields_(p, partnerId) {
+function landReceiptV2ToFields_(r, receiptId) {
   return {
-    Partner_ID: String(partnerId || p.id || ("PRT_" + Date.now())).trim(),
-    Partner_Name: String(p.partnerName || p.name || "").trim(),
-    Aadhaar_Number: String(p.aadhaarNumber || "").trim(),
-    Mobile_Number: String(p.mobileNumber || "").trim(),
-    Complete_Address: String(p.completeAddress || "").trim(),
-    Notes: String(p.notes || "").trim(),
-    Created_At: String(p.createdAt || istIsoTimestamp_()).trim(),
+    Receipt_ID: String(receiptId || r.id || ("RCPT_" + Date.now())).trim(),
+    Plot_ID: String(r.plotId || "").trim(),
+    Bataidar_Session_ID: String(r.bataidarSessionId || "").trim(),
+    Bataidar_Name: String(r.bataidarNameSnapshot || r.bataidarName || "").trim(),
+    Bataidar_Mobile: String(r.bataidarMobileSnapshot || r.bataidarMobile || "").trim(),
+    Period_Label: String(r.periodLabel || "").trim(),
+    Payment_Date: String(r.paymentDate || "").trim(),
+    Payment_Mode: String(r.paymentMode || "").trim(),
+    Payment_Status: String(r.paymentStatus || "Paid").trim(),
+    Plot_Area_Decimal_Snapshot: Number(r.plotAreaDecimalSnapshot || 0),
+    Rate_Per_Decimal_Snapshot: Number(r.ratePerDecimalSnapshot || 0),
+    Total_Bill_Amount: Number(r.totalBillAmount || 0),
+    Amount_Paid: Number(r.amountPaid || 0),
+    Due_Amount: Number(r.dueAmount || 0),
+    Advance_Amount: Number(r.advanceAmount || 0),
+    Balance_Type: String(r.balanceType || "Paid").trim(),
+    Balance_Amount: Number(r.balanceAmount || 0),
+    Created_At: String(r.createdAt || istIsoTimestamp_()).trim(),
+    Created_At_Ms: Number(r.createdAtMs || Date.now()),
+    Updated_At: String(r.updatedAt || istIsoTimestamp_()).trim(),
   };
 }
 
-function readFarmingPartners_() {
-  getOrCreateSheet_(SHEET_NAMES.FARMING_PARTNERS);
-  var rows = readRawSheetMaps_(SHEET_NAMES.FARMING_PARTNERS);
+function readLandReceiptsV2_() {
+  getOrCreateSheet_(SHEET_NAMES.LAND_RECEIPTS);
+  var rows = readRawSheetMaps_(SHEET_NAMES.LAND_RECEIPTS);
   var out = [];
   for (var i = 0; i < rows.length; i++) {
     var m = rows[i].map || {};
-    var id = String(m.Partner_ID || "").trim();
+    var id = String(m.Receipt_ID || "").trim();
     if (!id) continue;
     out.push({
       id: id,
-      partnerId: id,
-      partnerName: String(m.Partner_Name || "").trim(),
-      aadhaarNumber: String(m.Aadhaar_Number || "").trim(),
-      mobileNumber: String(m.Mobile_Number || "").trim(),
-      completeAddress: String(m.Complete_Address || "").trim(),
-      notes: String(m.Notes || "").trim(),
-      createdAt: String(m.Created_At || "").trim(),
-    });
-  }
-  out.reverse();
-  return out;
-}
-
-function landAllotmentToFields_(a, allotId) {
-  var plotIdsText = Array.isArray(a.allottedPlotIds)
-    ? a.allottedPlotIds.join(", ")
-    : String(a.allottedPlotIds || "").trim();
-  return {
-    Allotment_ID: String(allotId || a.id || ("ALT_" + Date.now())).trim(),
-    Partner_ID: String(a.partnerId || "").trim(),
-    Partner_Name: String(a.partnerName || "").trim(),
-    Allotted_Plot_IDs: plotIdsText,
-    Allotted_Plot_Summary: String(a.allottedPlotSummary || "").trim(),
-    Total_Katha: Number(a.totalKatha || 0),
-    Total_Decimal: Number(a.totalDecimal || 0),
-    Total_Land_Value: Number(a.totalLandValue || 0),
-    Rate_Mode: String(a.rateMode || "Use Each Plot's Saved Rate").trim(),
-    Total_Paid: Number(a.totalPaid || 0),
-    Total_Adjusted: Number(a.totalAdjusted || 0),
-    Net_Settled: Number(a.netSettled || 0),
-    Balance_Amount: Number(a.balanceAmount || 0),
-    Settlement_Status: String(a.settlementStatus || "Unpaid").trim(),
-    Allotment_Date: String(a.allotmentDate || istDateString_()).trim(),
-    Crop_Season: String(a.cropSeason || "Kharif (Paddy / Dhan)").trim(),
-    Batai_Lease_Mode: String(a.bataiLeaseMode || "50-50 Batai (Half Share)").trim(),
-    Harvest_Gross: Number(a.harvestGross || 0),
-    Input_Cost: Number(a.inputCost || 0),
-    Owner_Net_Share: Number(a.ownerNetShare || 0),
-    Notes: String(a.notes || "").trim(),
-    Created_At: String(a.createdAt || istIsoTimestamp_()).trim(),
-  };
-}
-
-function readLandAllotments_() {
-  getOrCreateSheet_(SHEET_NAMES.LAND_ALLOTMENTS);
-  var rows = readRawSheetMaps_(SHEET_NAMES.LAND_ALLOTMENTS);
-  var out = [];
-  for (var i = 0; i < rows.length; i++) {
-    var m = rows[i].map || {};
-    var id = String(m.Allotment_ID || "").trim();
-    if (!id) continue;
-    var rawIds = String(m.Allotted_Plot_IDs || "").trim();
-    var idList = rawIds
-      ? rawIds.split(",").map(function (s) { return String(s || "").trim(); }).filter(function (s) { return Boolean(s); })
-      : [];
-    out.push({
-      id: id,
-      allotmentId: id,
-      partnerId: String(m.Partner_ID || "").trim(),
-      partnerName: String(m.Partner_Name || "").trim(),
-      allottedPlotIds: idList,
-      allottedPlotSummary: String(m.Allotted_Plot_Summary || "").trim(),
-      totalKatha: Number(m.Total_Katha || 0),
-      totalDecimal: Number(m.Total_Decimal || 0),
-      totalLandValue: Number(m.Total_Land_Value || 0),
-      rateMode: String(m.Rate_Mode || "Use Each Plot's Saved Rate").trim(),
-      totalPaid: Number(m.Total_Paid || 0),
-      totalAdjusted: Number(m.Total_Adjusted || 0),
-      netSettled: Number(m.Net_Settled || 0),
+      plotId: String(m.Plot_ID || "").trim(),
+      bataidarSessionId: String(m.Bataidar_Session_ID || "").trim(),
+      bataidarNameSnapshot: String(m.Bataidar_Name || "").trim(),
+      bataidarMobileSnapshot: String(m.Bataidar_Mobile || "").trim(),
+      periodLabel: String(m.Period_Label || "").trim(),
+      paymentDate: String(m.Payment_Date || "").trim(),
+      paymentMode: String(m.Payment_Mode || "").trim(),
+      paymentStatus: String(m.Payment_Status || "Paid").trim(),
+      plotAreaDecimalSnapshot: Number(m.Plot_Area_Decimal_Snapshot || 0),
+      ratePerDecimalSnapshot: Number(m.Rate_Per_Decimal_Snapshot || 0),
+      totalBillAmount: Number(m.Total_Bill_Amount || 0),
+      amountPaid: Number(m.Amount_Paid || 0),
+      dueAmount: Number(m.Due_Amount || 0),
+      advanceAmount: Number(m.Advance_Amount || 0),
+      balanceType: String(m.Balance_Type || "Paid").trim(),
       balanceAmount: Number(m.Balance_Amount || 0),
-      settlementStatus: String(m.Settlement_Status || "Unpaid").trim(),
-      allotmentDate: String(m.Allotment_Date || "").trim(),
-      cropSeason: String(m.Crop_Season || "").trim(),
-      bataiLeaseMode: String(m.Batai_Lease_Mode || "").trim(),
-      harvestGross: Number(m.Harvest_Gross || 0),
-      inputCost: Number(m.Input_Cost || 0),
-      ownerNetShare: Number(m.Owner_Net_Share || 0),
-      notes: String(m.Notes || "").trim(),
       createdAt: String(m.Created_At || "").trim(),
+      createdAtMs: Number(m.Created_At_Ms || 0),
+      updatedAt: String(m.Updated_At || "").trim(),
     });
   }
   out.reverse();
   return out;
 }
 
-function syncAllottedPlotStatusesInSheet_() {
-  var allotments = readLandAllotments_();
-  var allottedSet = {};
-  for (var i = 0; i < allotments.length; i++) {
-    var ids = allotments[i].allottedPlotIds || [];
-    for (var j = 0; j < ids.length; j++) {
-      allottedSet[ids[j]] = true;
-    }
+function formerBataidarV2ToFields_(f, archiveId) {
+  return {
+    Archive_ID: String(archiveId || f.id || ("FBAT_" + Date.now())).trim(),
+    Bataidar_Session_ID: String(f.bataidarSessionId || "").trim(),
+    Plot_ID: String(f.plotId || "").trim(),
+    Plot_Owner_Name: String(f.plotOwnerName || "").trim(),
+    Plot_Location: String(f.plotLocation || "").trim(),
+    Plot_Nickname: String(f.plotNickname || "").trim(),
+    Area_Decimal: Number(f.areaDecimal || 0),
+    Bataidar_Name: String(f.name || "").trim(),
+    Aadhaar_Number: String(f.aadhaar || "").trim(),
+    Mobile_Number: String(f.mobile || "").trim(),
+    Address: String(f.address || "").trim(),
+    Notes: String(f.notes || "").trim(),
+    Last_Rate_Per_Decimal: Number(f.lastRatePerDecimal || 0),
+    Rate_History: serializeRateHistoryPipe_(f.rateHistory),
+    Total_Billed: Number(f.totalBilled || 0),
+    Total_Paid: Number(f.totalPaid || 0),
+    Due_Amount: Number(f.dueAmount || 0),
+    Advance_Amount: Number(f.advanceAmount || 0),
+    Balance_Type: String(f.balanceType || "Settled").trim(),
+    Receipt_Count: Number(f.receiptCount || 0),
+    Assigned_At: String(f.assignedAt || "").trim(),
+    Removed_At: String(f.removedAt || "").trim(),
+    Removed_At_Ms: Number(f.removedAtMs || Date.now()),
+  };
+}
+
+function readFormerBataidarsV2_() {
+  getOrCreateSheet_(SHEET_NAMES.FORMER_BATAIDARS);
+  var rows = readRawSheetMaps_(SHEET_NAMES.FORMER_BATAIDARS);
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var m = rows[i].map || {};
+    var id = String(m.Archive_ID || "").trim();
+    if (!id) continue;
+    out.push({
+      id: id,
+      bataidarSessionId: String(m.Bataidar_Session_ID || "").trim(),
+      plotId: String(m.Plot_ID || "").trim(),
+      plotOwnerName: String(m.Plot_Owner_Name || "").trim(),
+      plotLocation: String(m.Plot_Location || "").trim(),
+      plotNickname: String(m.Plot_Nickname || "").trim(),
+      areaDecimal: Number(m.Area_Decimal || 0),
+      name: String(m.Bataidar_Name || "").trim(),
+      aadhaar: String(m.Aadhaar_Number || "").trim(),
+      mobile: String(m.Mobile_Number || "").trim(),
+      address: String(m.Address || "").trim(),
+      notes: String(m.Notes || "").trim(),
+      lastRatePerDecimal: Number(m.Last_Rate_Per_Decimal || 0),
+      rateHistory: parseRateHistoryPipe_(m.Rate_History),
+      totalBilled: Number(m.Total_Billed || 0),
+      totalPaid: Number(m.Total_Paid || 0),
+      dueAmount: Number(m.Due_Amount || 0),
+      advanceAmount: Number(m.Advance_Amount || 0),
+      balanceType: String(m.Balance_Type || "Settled").trim(),
+      receiptCount: Number(m.Receipt_Count || 0),
+      assignedAt: String(m.Assigned_At || "").trim(),
+      removedAt: String(m.Removed_At || "").trim(),
+      removedAtMs: Number(m.Removed_At_Ms || 0),
+    });
   }
-  var plots = readLandPlots_();
-  for (var k = 0; k < plots.length; k++) {
-    var plot = plots[k];
-    var nextStatus = allottedSet[plot.id] ? "Allotted" : "Available";
-    if (plot.status !== nextStatus) {
-      upsertRowDynamic_(SHEET_NAMES.LAND_PLOTS, "Plot_ID", plot.id, {
-        Plot_ID: plot.id,
-        Status: nextStatus,
-      });
-    }
-  }
+  out.reverse();
+  return out;
 }
 
 function fdPortfolioToFields_(e, entryId) {
@@ -6327,9 +6357,10 @@ function readFdPortfolio_() {
 
 function getLandAndFdData_() {
   return {
-    landPlots: readLandPlots_(),
-    farmingPartners: readFarmingPartners_(),
-    landAllotments: readLandAllotments_(),
+    schemaVersion: "land_v2",
+    landPlots: readLandPlotsV2_(),
+    landReceipts: readLandReceiptsV2_(),
+    formerBataidars: readFormerBataidarsV2_(),
     fdPortfolio: readFdPortfolio_(),
   };
 }

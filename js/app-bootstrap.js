@@ -10,6 +10,26 @@ function wipeAllBrowserSessionAndCache() {
   try { window.sessionStorage.clear(); } catch {}
 }
 
+function persistLandRecordsV2LocalAndSession() {
+  const lfd = state.landFd;
+  if (typeof saveLandRecordsV2Local === "function") {
+    saveLandRecordsV2Local({
+      plots: lfd.plots || [],
+      receipts: lfd.receipts || [],
+      formerBataidars: lfd.formerBataidars || [],
+    });
+  }
+  if (typeof khSessionCacheWrite === "function" && typeof KH_SESSION_CACHE_KEYS !== "undefined") {
+    khSessionCacheWrite(KH_SESSION_CACHE_KEYS.LAND_FD, {
+      schemaVersion: "land_v2",
+      landPlots: lfd.plots || [],
+      landReceipts: lfd.receipts || [],
+      formerBataidars: lfd.formerBataidars || [],
+      fdPortfolio: lfd.fdPortfolio || [],
+    });
+  }
+}
+
 function clearCalcOverridesForFlat(flatId) {
   const prefix = flatId ? `${flatId}__` : "";
   if (prefix) {
@@ -706,50 +726,25 @@ document.addEventListener("click", async (e) => {
       renderApp();
       return;
     }
-    const lfdFormBtn = target.closest("[data-lfd-form]");
-    if (lfdFormBtn) {
-      const nextForm = lfdFormBtn.getAttribute("data-lfd-form") || "";
-      if (state.landFd.activeForm === nextForm && !state.landFd.editingPlotId && !state.landFd.editingPartnerId && !state.landFd.editingAllotmentId) {
-        state.landFd.activeForm = "";
-      } else {
-        state.landFd.activeForm = nextForm;
-        if (nextForm === "addPlot") { state.landFd.editingPlotId = ""; state.landFd.plotDraft = createDefaultPlotDraft(); }
-        else if (nextForm === "partners") { state.landFd.editingPartnerId = ""; state.landFd.partnerDraft = createDefaultPartnerDraft(); }
-        else if (nextForm === "allotLand") { state.landFd.editingAllotmentId = ""; state.landFd.allotmentDraft = createDefaultAllotmentDraft(); }
-      }
-      renderApp();
-      return;
-    }
-    const lfdSubtabBtn = target.closest("[data-lfd-subtab]");
-    if (lfdSubtabBtn) { state.landFd.ledgerSubTab = lfdSubtabBtn.getAttribute("data-lfd-subtab") || "partner"; renderApp(); return; }
-    const lfdTogglePlotBtn = target.closest("[data-lfd-toggle-plot]");
-    if (lfdTogglePlotBtn) {
-      const pid = lfdTogglePlotBtn.getAttribute("data-lfd-toggle-plot");
-      if (pid) {
-        const list = state.landFd.allotmentDraft.selectedPlotIds || [];
-        state.landFd.allotmentDraft.selectedPlotIds = list.includes(pid) ? list.filter((x) => x !== pid) : [...list, pid];
-        const pickerEl = document.getElementById("kh-lfd-allot-plot-picker");
-        const badgesEl = document.getElementById("kh-lfd-allot-live-badges");
-        if (pickerEl && typeof renderAllotmentPlotPickerHtml === "function") pickerEl.innerHTML = renderAllotmentPlotPickerHtml();
-        if (badgesEl && typeof renderAllotmentLiveBadgesHtml === "function") badgesEl.innerHTML = renderAllotmentLiveBadgesHtml();
-        refreshIcons();
-      }
-      return;
-    }
-    const lfdEditPlotBtn = target.closest("[data-lfd-edit-plot]");
-    if (lfdEditPlotBtn) {
-      const plot = (state.landFd.plots || []).find((p) => p.id === lfdEditPlotBtn.getAttribute("data-lfd-edit-plot"));
+    const lfdOpenPlotBtn = target.closest("[data-lfd-open-plot]");
+    if (lfdOpenPlotBtn) {
+      const pid = lfdOpenPlotBtn.getAttribute("data-lfd-open-plot");
+      const plot = (state.landFd.plots || []).find((p) => p.id === pid);
       if (plot) {
+        const bat = plot.currentBataidar && plot.currentBataidar.name ? plot.currentBataidar : null;
+        const defaultBill = bat
+          ? roundMoney2((Number(plot.areaDecimal) || 0) * (Number(bat.ratePerDecimal) || 0))
+          : "";
         state.landFd.activeTab = "land";
-        state.landFd.activeForm = "addPlot";
-        state.landFd.editingPlotId = plot.id;
-        state.landFd.plotDraft = {
-          originalOwner: plot.originalOwner || "", placeMauza: plot.placeMauza || "", khataNo: plot.khataNo || "", keshraNo: plot.keshraNo || "",
-          katha: String(plot.katha || ""), ratePerKatha: String(plot.ratePerKatha || ""), plotTotalValue: String(plot.plotTotalValue || ""), customTotalOverride: false,
-          originalDecimal: String(plot.originalDecimal || ""), surveyDecimal: String(plot.surveyDecimal || ""),
-          mutationStatus: plot.mutationStatus || "Completed (Mutated in Jamabandi)", jamabandiNo: plot.jamabandiNo || "", lastMalguzariYear: plot.lastMalguzariYear || "",
-          plotNotes: plot.plotNotes || "", kewalaLink: plot.kewalaLink || "", khatiyanLink: plot.khatiyanLink || "", malguzariLink: plot.malguzariLink || "", plotMapLink: plot.plotMapLink || "",
-        };
+        state.landFd.landView = "detail";
+        state.landFd.selectedPlotId = plot.id;
+        state.landFd.plotEditMode = false;
+        state.landFd.plotEditDraft = null;
+        state.landFd.bataidarFormOpen = false;
+        state.landFd.bataidarEditMode = false;
+        state.landFd.editingReceiptId = "";
+        state.landFd.receiptEditDraft = null;
+        state.landFd.billDraft = createDefaultLandBillDraft(defaultBill > 0 ? defaultBill : "");
         renderApp();
       }
       return;
@@ -757,45 +752,52 @@ document.addEventListener("click", async (e) => {
     const lfdDelPlotBtn = target.closest("[data-lfd-delete-plot]");
     if (lfdDelPlotBtn) {
       const plot = (state.landFd.plots || []).find((p) => p.id === lfdDelPlotBtn.getAttribute("data-lfd-delete-plot"));
-      if (plot) openDeleteConfirmModal({ kind: "land_plot", title: "Delete Land Plot Record?", detail: "This plot row will be permanently removed from Google Sheet Land_Plots.", plotId: plot.id, summaryRows: [{ label: "Place / Mauza", value: plot.placeMauza || "-" }, { label: "Khata / Keshra", value: `${plot.khataNo || "-"} / ${plot.keshraNo || "-"}` }] });
-      return;
-    }
-    const lfdEditPartnerBtn = target.closest("[data-lfd-edit-partner]");
-    if (lfdEditPartnerBtn) {
-      const pt = (state.landFd.partners || []).find((x) => x.id === lfdEditPartnerBtn.getAttribute("data-lfd-edit-partner"));
-      if (pt) {
-        state.landFd.activeForm = "partners"; state.landFd.editingPartnerId = pt.id;
-        state.landFd.partnerDraft = { partnerName: pt.partnerName || "", aadhaarNumber: pt.aadhaarNumber || "", mobileNumber: pt.mobileNumber || "", completeAddress: pt.completeAddress || "", notes: pt.notes || "" };
-        renderApp();
+      if (plot) {
+        openDeleteConfirmModal({
+          kind: "land_plot_v2",
+          title: "Delete Land Plot?",
+          detail: "This plot and all of its saved receipts will be permanently deleted.",
+          plotId: plot.id,
+          summaryRows: [
+            { label: "Location Nickname", value: plot.locationNickname || "-" },
+            { label: "Plot Owner", value: plot.ownerName || "-" },
+            { label: "Area", value: `${roundMoney2(plot.areaDecimal)} Decimal` },
+          ],
+        });
       }
       return;
     }
-    const lfdDelPartnerBtn = target.closest("[data-lfd-delete-partner]");
-    if (lfdDelPartnerBtn) {
-      const pt = (state.landFd.partners || []).find((x) => x.id === lfdDelPartnerBtn.getAttribute("data-lfd-delete-partner"));
-      if (pt) openDeleteConfirmModal({ kind: "farming_partner", title: "Delete Farming Partner?", detail: "This partner will be permanently removed from Google Sheet Farming_Partners.", partnerId: pt.id, summaryRows: [{ label: "Partner Name", value: pt.partnerName || "-" }, { label: "Mobile", value: pt.mobileNumber || "-" }] });
+    const lfdPeriodModeBtn = target.closest("[data-lfd-period-mode]");
+    if (lfdPeriodModeBtn) {
+      const nextMode = lfdPeriodModeBtn.getAttribute("data-lfd-period-mode") === "custom" ? "custom" : "year";
+      if (state.landFd.billDraft) state.landFd.billDraft.periodMode = nextMode;
+      renderApp();
       return;
     }
-    const lfdEditAllotBtn = target.closest("[data-lfd-edit-allotment]");
-    if (lfdEditAllotBtn) {
-      const a = (state.landFd.allotments || []).find((x) => x.id === lfdEditAllotBtn.getAttribute("data-lfd-edit-allotment"));
-      if (a) {
-        state.landFd.activeTab = "land"; state.landFd.activeForm = "allotLand"; state.landFd.editingAllotmentId = a.id;
-        state.landFd.allotmentDraft = {
-          partnerId: a.partnerId || "", selectedPlotIds: Array.isArray(a.allottedPlotIds) ? [...a.allottedPlotIds] : [], plotSearch: "", plotStatusFilter: "all",
-          rateMode: a.rateMode || "Use Each Plot's Saved Rate", customRatePerKatha: "", customTotalLandValue: a.rateMode === "Custom Lump Sum Land Value" ? String(a.totalLandValue || "") : "",
-          totalPaid: String(a.totalPaid || ""), totalAdjusted: String(a.totalAdjusted || ""), allotmentDate: a.allotmentDate || getISTDateString(),
-          cropSeason: a.cropSeason || "Kharif (Paddy / Dhan)", bataiLeaseMode: a.bataiLeaseMode || "50-50 Batai (Half Share)",
-          harvestGross: String(a.harvestGross || ""), inputCost: String(a.inputCost || ""), ownerNetShare: String(a.ownerNetShare || ""), ownerNetShareManual: true, notes: a.notes || "",
+    const lfdEditReceiptBtn = target.closest("[data-lfd-edit-receipt]");
+    if (lfdEditReceiptBtn) {
+      const rec = (state.landFd.receipts || []).find((r) => r.id === lfdEditReceiptBtn.getAttribute("data-lfd-edit-receipt"));
+      if (rec) {
+        state.landFd.editingReceiptId = rec.id;
+        state.landFd.receiptEditDraft = {
+          periodLabel: rec.periodLabel || "",
+          paymentDate: rec.paymentDate || getISTDateString(),
+          paymentMode: rec.paymentMode || "Cash",
+          paymentStatus: rec.paymentStatus || "Paid",
+          amountPaid: String(rec.amountPaid ?? 0),
         };
         renderApp();
       }
       return;
     }
-    const lfdDelAllotBtn = target.closest("[data-lfd-delete-allotment]");
-    if (lfdDelAllotBtn) {
-      const a = (state.landFd.allotments || []).find((x) => x.id === lfdDelAllotBtn.getAttribute("data-lfd-delete-allotment"));
-      if (a) openDeleteConfirmModal({ kind: "land_allotment", title: "Delete Land Allotment?", detail: "This allotment record will be deleted from Google Sheet Land_Allotments and plot availability will update.", allotmentId: a.id, summaryRows: [{ label: "Partner", value: a.partnerName || "-" }, { label: "Plots", value: a.allottedPlotSummary || "-" }] });
+    const lfdToggleFormerBtn = target.closest("[data-lfd-toggle-former]");
+    if (lfdToggleFormerBtn) {
+      const fid = lfdToggleFormerBtn.getAttribute("data-lfd-toggle-former");
+      if (fid) {
+        const cur = Array.isArray(state.landFd.expandedFormerIds) ? state.landFd.expandedFormerIds : [];
+        state.landFd.expandedFormerIds = cur.includes(fid) ? cur.filter((x) => x !== fid) : [...cur, fid];
+        renderApp();
+      }
       return;
     }
     const fdSubBtn = target.closest("[data-fd-subtab]");
@@ -832,9 +834,93 @@ document.addEventListener("click", async (e) => {
     if (lfdActBtn) {
       const act = lfdActBtn.getAttribute("data-lfd-action");
       if (act === "sync-sheets") { await loadLandAndFdData(false); showToast("Land Records & FD Portfolio synced with Google Sheets."); }
-      else if (act === "cancel-form") { state.landFd.activeForm = ""; state.landFd.editingPlotId = ""; state.landFd.editingPartnerId = ""; state.landFd.editingAllotmentId = ""; renderApp(); }
-      else if (act === "reset-partner-edit") { state.landFd.editingPartnerId = ""; state.landFd.partnerDraft = createDefaultPartnerDraft(); renderApp(); }
-      else if (act === "reset-fd-edit") { state.landFd.editingFdId = ""; state.landFd.fdDraft = createDefaultFdDraft(); renderApp(); }
+      else if (act === "open-create-plot") {
+        state.landFd.activeTab = "land";
+        state.landFd.landView = "create";
+        state.landFd.createPlotDraft = createDefaultCreatePlotDraft();
+        renderApp();
+      } else if (act === "open-archive") {
+        state.landFd.activeTab = "land";
+        state.landFd.landView = "archive";
+        renderApp();
+      } else if (act === "back-dashboard") {
+        state.landFd.landView = "dashboard";
+        state.landFd.selectedPlotId = "";
+        state.landFd.plotEditMode = false;
+        state.landFd.plotEditDraft = null;
+        state.landFd.bataidarFormOpen = false;
+        state.landFd.bataidarEditMode = false;
+        state.landFd.editingReceiptId = "";
+        state.landFd.receiptEditDraft = null;
+        renderApp();
+      } else if (act === "toggle-plot-edit") {
+        const plot = (state.landFd.plots || []).find((p) => p.id === state.landFd.selectedPlotId);
+        if (plot) {
+          state.landFd.plotEditDraft = {
+            ownerName: plot.ownerName || "",
+            location: plot.location || "",
+            locationNickname: plot.locationNickname || "",
+            areaDecimal: String(plot.areaDecimal || ""),
+            oldKhataNo: plot.oldKhataNo || "",
+            oldKhesraNo: plot.oldKhesraNo || "",
+            newKhataNo: plot.newKhataNo || "",
+            newKhesraNo: plot.newKhesraNo || "",
+          };
+          state.landFd.plotEditMode = true;
+          renderApp();
+        }
+      } else if (act === "cancel-plot-edit") {
+        state.landFd.plotEditMode = false;
+        state.landFd.plotEditDraft = null;
+        renderApp();
+      } else if (act === "open-add-bataidar") {
+        state.landFd.bataidarFormOpen = true;
+        state.landFd.bataidarEditMode = false;
+        state.landFd.bataidarDraft = createDefaultBataidarDraft();
+        renderApp();
+      } else if (act === "cancel-add-bataidar") {
+        state.landFd.bataidarFormOpen = false;
+        state.landFd.bataidarDraft = createDefaultBataidarDraft();
+        renderApp();
+      } else if (act === "toggle-bataidar-edit") {
+        const plot = (state.landFd.plots || []).find((p) => p.id === state.landFd.selectedPlotId);
+        const bat = plot?.currentBataidar;
+        if (bat) {
+          state.landFd.bataidarDraft = {
+            name: bat.name || "",
+            aadhaar: bat.aadhaar || "",
+            mobile: bat.mobile || "",
+            address: bat.address || "",
+            ratePerDecimal: String(bat.ratePerDecimal ?? ""),
+            notes: bat.notes || "",
+          };
+          state.landFd.bataidarEditMode = true;
+          renderApp();
+        }
+      } else if (act === "cancel-bataidar-edit") {
+        state.landFd.bataidarEditMode = false;
+        renderApp();
+      } else if (act === "remove-bataidar") {
+        const plot = (state.landFd.plots || []).find((p) => p.id === state.landFd.selectedPlotId);
+        const bat = plot?.currentBataidar;
+        if (plot && bat) {
+          openDeleteConfirmModal({
+            kind: "remove_bataidar",
+            title: "Remove & Archive Current Bataidar?",
+            detail: "This Bataidar's full profile, rate history, total paid, and remaining balance will be moved to Former Bataidars.",
+            plotId: plot.id,
+            summaryRows: [
+              { label: "Bataidar", value: bat.name || "-" },
+              { label: "Plot", value: plot.locationNickname || plot.location || "-" },
+              { label: "Current Rate", value: `₹${formatINR(bat.ratePerDecimal || 0)} / Decimal` },
+            ],
+          });
+        }
+      } else if (act === "cancel-receipt-edit") {
+        state.landFd.editingReceiptId = "";
+        state.landFd.receiptEditDraft = null;
+        renderApp();
+      } else if (act === "reset-fd-edit") { state.landFd.editingFdId = ""; state.landFd.fdDraft = createDefaultFdDraft(); renderApp(); }
       else if (act === "toggle-show-all-places") { state.landFd.showAllPlaces = !state.landFd.showAllPlaces; renderApp(); }
       return;
     }
@@ -1998,18 +2084,39 @@ document.addEventListener("click", async (e) => {
           saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
           await deleteFirebaseUser(uid);
           showToast("User permanently deleted.");
-        } else if (req.kind === "land_plot" && req.plotId) {
-          const res = await callAppsScript("delete_land_plot", { plotId: req.plotId });
-          if (res.ok && res.data) applyLandFdDataToState(res.data); else state.landFd.plots = state.landFd.plots.filter((p) => p.id !== req.plotId);
+        } else if (req.kind === "land_plot_v2" && req.plotId) {
+          state.landFd.plots = (state.landFd.plots || []).filter((p) => p.id !== req.plotId);
+          state.landFd.receipts = (state.landFd.receipts || []).filter((r) => r.plotId !== req.plotId);
+          if (state.landFd.selectedPlotId === req.plotId) {
+            state.landFd.selectedPlotId = "";
+            state.landFd.landView = "dashboard";
+          }
+          persistLandRecordsV2LocalAndSession();
+          const res = await callAppsScript("delete_land_plot_v2", { plotId: req.plotId });
+          if (res.ok && res.data && res.data.schemaVersion === "land_v2") applyLandFdDataToState(res.data);
           showToast("Land plot deleted.");
-        } else if (req.kind === "farming_partner" && req.partnerId) {
-          const res = await callAppsScript("delete_farming_partner", { partnerId: req.partnerId });
-          if (res.ok && res.data) applyLandFdDataToState(res.data); else state.landFd.partners = state.landFd.partners.filter((p) => p.id !== req.partnerId);
-          showToast("Farming partner deleted.");
-        } else if (req.kind === "land_allotment" && req.allotmentId) {
-          const res = await callAppsScript("delete_land_allotment", { allotmentId: req.allotmentId });
-          if (res.ok && res.data) applyLandFdDataToState(res.data); else state.landFd.allotments = state.landFd.allotments.filter((a) => a.id !== req.allotmentId);
-          showToast("Land allotment deleted.");
+        } else if (req.kind === "remove_bataidar" && req.plotId) {
+          const targetPlot = (state.landFd.plots || []).find((p) => p.id === req.plotId);
+          const archResult = archiveAndRemoveBataidarFromPlot({
+            plot: targetPlot,
+            receipts: state.landFd.receipts || [],
+          });
+          if (archResult.ok) {
+            state.landFd.plots = (state.landFd.plots || []).map((p) =>
+              p.id === req.plotId ? archResult.updatedPlot : p
+            );
+            state.landFd.formerBataidars = [archResult.archiveRecord, ...(state.landFd.formerBataidars || [])];
+            state.landFd.bataidarEditMode = false;
+            state.landFd.bataidarFormOpen = false;
+            state.landFd.bataidarDraft = createDefaultBataidarDraft();
+            persistLandRecordsV2LocalAndSession();
+            const res = await callAppsScript("archive_former_bataidar_v2", {
+              plotId: req.plotId,
+              archiveRecord: archResult.archiveRecord,
+            });
+            if (res.ok && res.data && res.data.schemaVersion === "land_v2") applyLandFdDataToState(res.data);
+            showToast(`${archResult.archiveRecord.name} removed and archived to Former Bataidars.`);
+          }
         } else if (req.kind === "fd_entry" && req.entryId) {
           const res = await callAppsScript("delete_fd_entry", { entryId: req.entryId });
           if (res.ok && res.data) applyLandFdDataToState(res.data); else state.landFd.fdPortfolio = state.landFd.fdPortfolio.filter((e) => e.id !== req.entryId);
@@ -2109,7 +2216,13 @@ document.addEventListener("click", async (e) => {
             state.workspace = delRes.nextWorkspace;
             saveWorkspaceSessionCache(state.workspace);
             if (state.rhExpandedId === req.recordId) state.rhExpandedId = null;
-            if (state.rhViewingProfile && state.rhViewingProfile.id === req.recordId) state.rhViewingProfile = null;
+            if (state.rhViewingProfile && state.rhViewingProfile.id === req.recordId) {
+              state.rhViewingProfile = null;
+              state.rhLeaveReasonEditing = false;
+              state.rhLeaveReasonDraft = "";
+              state.rhLeaveReasonSaving = false;
+              state.rhLeaveReasonError = "";
+            }
             if (state.rhEditingDraft && state.rhEditingDraft.id === req.recordId) { state.rhEditingDraft = null; state.rhDocUploadingSlot = ""; }
             if (delRes.isActiveOccupantOnFlat && delRes.resetFlat) {
               saveFlatRentSchedule(delRes.resetFlat, []);
@@ -2607,33 +2720,96 @@ document.addEventListener("input", (e) => {
     if (nextEl) { focusElementWithoutScroll(nextEl); nextEl.setSelectionRange(pos, pos); }
     return;
   }
-  if (el.id === "kh-lfd-ledger-search") { state.landFd.ledgerSearch = el.value; const slot = document.getElementById("kh-lfd-ledger-list-slot"); if (slot && typeof renderLandLedgerContentHtml === "function") { slot.innerHTML = renderLandLedgerContentHtml(); refreshIcons(); } return; }
-  if (el.id === "kh-lfd-allot-plot-search") { state.landFd.allotmentDraft.plotSearch = el.value; const pickerEl = document.getElementById("kh-lfd-allot-plot-picker"); if (pickerEl && typeof renderAllotmentPlotPickerHtml === "function") { pickerEl.innerHTML = renderAllotmentPlotPickerHtml(); refreshIcons(); } return; }
-  if (el.id === "kh-lfd-plot-katha" || el.id === "kh-lfd-plot-rate" || el.id === "kh-lfd-plot-total") {
-    const pd = state.landFd.plotDraft;
-    if (el.id === "kh-lfd-plot-katha") pd.katha = el.value;
-    if (el.id === "kh-lfd-plot-rate") pd.ratePerKatha = el.value;
-    if (el.id === "kh-lfd-plot-total") { pd.plotTotalValue = el.value; pd.customTotalOverride = Boolean(String(el.value || "").trim()); }
-    else if (!pd.customTotalOverride) { const autoVal = computeLandPlotTotalValue(pd.katha, pd.ratePerKatha, null); pd.plotTotalValue = autoVal > 0 ? String(autoVal) : ""; const totalEl = document.getElementById("kh-lfd-plot-total"); if (totalEl && "value" in totalEl) totalEl.value = pd.plotTotalValue; }
+  const createPlotFieldMap = {
+    "kh-land-c-owner": "ownerName",
+    "kh-land-c-location": "location",
+    "kh-land-c-nickname": "locationNickname",
+    "kh-land-c-area": "areaDecimal",
+    "kh-land-c-old-khata": "oldKhataNo",
+    "kh-land-c-old-khesra": "oldKhesraNo",
+    "kh-land-c-new-khata": "newKhataNo",
+    "kh-land-c-new-khesra": "newKhesraNo",
+  };
+  if (createPlotFieldMap[el.id]) {
+    if (!state.landFd.createPlotDraft) state.landFd.createPlotDraft = createDefaultCreatePlotDraft();
+    state.landFd.createPlotDraft[createPlotFieldMap[el.id]] = el.value;
     return;
   }
-  if (["kh-lfd-allot-custom-rate", "kh-lfd-allot-custom-total", "kh-lfd-allot-paid", "kh-lfd-allot-adjusted", "kh-lfd-allot-harvest", "kh-lfd-allot-input-cost", "kh-lfd-allot-owner-share"].includes(el.id)) {
-    const ad = state.landFd.allotmentDraft;
-    if (el.id === "kh-lfd-allot-custom-rate") ad.customRatePerKatha = el.value;
-    if (el.id === "kh-lfd-allot-custom-total") ad.customTotalLandValue = el.value;
-    if (el.id === "kh-lfd-allot-paid") ad.totalPaid = el.value;
-    if (el.id === "kh-lfd-allot-adjusted") ad.totalAdjusted = el.value;
-    if (el.id === "kh-lfd-allot-harvest") ad.harvestGross = el.value;
-    if (el.id === "kh-lfd-allot-input-cost") ad.inputCost = el.value;
-    if (el.id === "kh-lfd-allot-owner-share") { ad.ownerNetShare = el.value; ad.ownerNetShareManual = true; }
-    else if (!ad.ownerNetShareManual && (el.id === "kh-lfd-allot-harvest" || el.id === "kh-lfd-allot-input-cost")) {
-      const sug = computeSuggestedOwnerCropShare(ad.harvestGross, ad.inputCost, ad.bataiLeaseMode);
-      ad.ownerNetShare = String(sug);
-      const shareEl = document.getElementById("kh-lfd-allot-owner-share");
-      if (shareEl && "value" in shareEl) shareEl.value = sug > 0 ? String(sug) : "";
+  const editPlotFieldMap = {
+    "kh-land-e-owner": "ownerName",
+    "kh-land-e-location": "location",
+    "kh-land-e-nickname": "locationNickname",
+    "kh-land-e-area": "areaDecimal",
+    "kh-land-e-old-khata": "oldKhataNo",
+    "kh-land-e-old-khesra": "oldKhesraNo",
+    "kh-land-e-new-khata": "newKhataNo",
+    "kh-land-e-new-khesra": "newKhesraNo",
+  };
+  if (editPlotFieldMap[el.id]) {
+    if (!state.landFd.plotEditDraft) state.landFd.plotEditDraft = createDefaultCreatePlotDraft();
+    state.landFd.plotEditDraft[editPlotFieldMap[el.id]] = el.value;
+    return;
+  }
+  if (el.id === "kh-land-bat-mobile") {
+    const digitsOnly = String(el.value || "").replace(/\D/g, "").slice(0, 10);
+    if (el.value !== digitsOnly) el.value = digitsOnly;
+    if (!state.landFd.bataidarDraft) state.landFd.bataidarDraft = createDefaultBataidarDraft();
+    state.landFd.bataidarDraft.mobile = digitsOnly;
+    const hintEl = document.getElementById("kh-land-bat-mobile-hint");
+    if (hintEl) {
+      if (digitsOnly.length > 0 && digitsOnly.length !== 10) {
+        hintEl.className = "text-[11px] font-semibold mt-1 text-rose-700";
+        hintEl.textContent = `Enter exact 10 digits (${digitsOnly.length}/10 entered).`;
+      } else if (digitsOnly.length === 10) {
+        hintEl.className = "text-[11px] font-semibold mt-1 text-emerald-700";
+        hintEl.textContent = "Valid 10-digit mobile number.";
+      } else {
+        hintEl.className = "text-[11px] font-semibold mt-1 text-slate-500";
+        hintEl.textContent = "Strictly 10 digits required.";
+      }
     }
-    const badgesEl = document.getElementById("kh-lfd-allot-live-badges");
-    if (badgesEl && typeof renderAllotmentLiveBadgesHtml === "function") badgesEl.innerHTML = renderAllotmentLiveBadgesHtml();
+    return;
+  }
+  const batFieldMap = {
+    "kh-land-bat-name": "name",
+    "kh-land-bat-aadhaar": "aadhaar",
+    "kh-land-bat-address": "address",
+    "kh-land-bat-rate": "ratePerDecimal",
+    "kh-land-bat-notes": "notes",
+  };
+  if (batFieldMap[el.id]) {
+    if (!state.landFd.bataidarDraft) state.landFd.bataidarDraft = createDefaultBataidarDraft();
+    state.landFd.bataidarDraft[batFieldMap[el.id]] = el.value;
+    return;
+  }
+  const billFieldMap = {
+    "kh-land-bill-period-year": "periodYear",
+    "kh-land-bill-period-from": "periodFrom",
+    "kh-land-bill-period-to": "periodTo",
+    "kh-land-bill-date": "paymentDate",
+    "kh-land-bill-paid": "amountPaid",
+  };
+  if (billFieldMap[el.id]) {
+    if (!state.landFd.billDraft) state.landFd.billDraft = createDefaultLandBillDraft("");
+    state.landFd.billDraft[billFieldMap[el.id]] = el.value;
+    if (el.id === "kh-land-bill-paid") {
+      const plot = (state.landFd.plots || []).find((p) => p.id === state.landFd.selectedPlotId);
+      const bat = plot?.currentBataidar;
+      const previewEl = document.getElementById("kh-land-bill-live-preview");
+      if (plot && bat && previewEl && typeof renderLandLiveBillBalancePreviewHtml === "function") {
+        previewEl.innerHTML = renderLandLiveBillBalancePreviewHtml(plot.areaDecimal, bat.ratePerDecimal, state.landFd.billDraft);
+      }
+    }
+    return;
+  }
+  const recEditFieldMap = {
+    "kh-land-re-period": "periodLabel",
+    "kh-land-re-date": "paymentDate",
+    "kh-land-re-paid": "amountPaid",
+  };
+  if (recEditFieldMap[el.id]) {
+    if (!state.landFd.receiptEditDraft) state.landFd.receiptEditDraft = {};
+    state.landFd.receiptEditDraft[recEditFieldMap[el.id]] = el.value;
     return;
   }
   if (["kh-fd-amount", "kh-fd-rate", "kh-fd-tenure", "kh-fd-maturity"].includes(el.id)) {
@@ -2653,13 +2829,7 @@ document.addEventListener("input", (e) => {
     if (prevEl) prevEl.innerHTML = `Est. Interest Gain: <strong class="text-emerald-700">₹${formatINR(Math.max(0, (Number(fdDraft.projectedMaturity) || 0) - (Number(fdDraft.initialAmount) || 0)))}</strong> · Projected Maturity: <strong class="text-slate-900">₹${formatINR(Number(fdDraft.projectedMaturity) || 0)}</strong>`;
     return;
   }
-  const plotDraftFieldMap = { "kh-lfd-plot-owner": "originalOwner", "kh-lfd-plot-place": "placeMauza", "kh-lfd-plot-khata": "khataNo", "kh-lfd-plot-keshra": "keshraNo", "kh-lfd-plot-orig-dec": "originalDecimal", "kh-lfd-plot-surv-dec": "surveyDecimal", "kh-lfd-plot-jamabandi": "jamabandiNo", "kh-lfd-plot-malguzari-year": "lastMalguzariYear", "kh-lfd-plot-notes": "plotNotes", "kh-lfd-plot-kewala": "kewalaLink", "kh-lfd-plot-khatiyan": "khatiyanLink", "kh-lfd-plot-malguzari-link": "malguzariLink", "kh-lfd-plot-map-link": "plotMapLink" };
-  if (plotDraftFieldMap[el.id]) { state.landFd.plotDraft[plotDraftFieldMap[el.id]] = el.value; return; }
-  const partnerDraftFieldMap = { "kh-lfd-partner-name": "partnerName", "kh-lfd-partner-aadhaar": "aadhaarNumber", "kh-lfd-partner-mobile": "mobileNumber", "kh-lfd-partner-address": "completeAddress", "kh-lfd-partner-notes": "notes" };
-  if (partnerDraftFieldMap[el.id]) { state.landFd.partnerDraft[partnerDraftFieldMap[el.id]] = el.value; return; }
-  if (el.id === "kh-lfd-allot-date") state.landFd.allotmentDraft.allotmentDate = el.value;
-  else if (el.id === "kh-lfd-allot-notes") state.landFd.allotmentDraft.notes = el.value;
-  else if (el.id === "kh-fd-purpose") state.landFd.fdDraft.purpose = el.value;
+  if (el.id === "kh-fd-purpose") state.landFd.fdDraft.purpose = el.value;
   else if (el.id === "kh-fd-start-date") state.landFd.fdDraft.startDate = el.value;
   else if (el.id === "kh-fd-notes") state.landFd.fdDraft.notes = el.value;
 });
@@ -2918,18 +3088,46 @@ document.addEventListener("change", async (e) => {
     finally { state.rhDocUploadingSlot = ""; renderApp(); }
     return;
   }
-  if (el.id === "kh-lfd-ledger-filter") { state.landFd.ledgerFilter = el.value || "all"; const slot = document.getElementById("kh-lfd-ledger-list-slot"); if (slot && typeof renderLandLedgerContentHtml === "function") { slot.innerHTML = renderLandLedgerContentHtml(); refreshIcons(); } return; }
-  if (el.id === "kh-lfd-allot-partner") { state.landFd.allotmentDraft.partnerId = el.value || ""; return; }
-  if (el.id === "kh-lfd-allot-plot-status") { state.landFd.allotmentDraft.plotStatusFilter = el.value || "all"; const pickerEl = document.getElementById("kh-lfd-allot-plot-picker"); if (pickerEl && typeof renderAllotmentPlotPickerHtml === "function") { pickerEl.innerHTML = renderAllotmentPlotPickerHtml(); refreshIcons(); } return; }
-  if (el.id === "kh-lfd-allot-rate-mode") { state.landFd.allotmentDraft.rateMode = el.value || "Use Each Plot's Saved Rate"; renderApp(); return; }
-  if (el.id === "kh-lfd-allot-batai") {
-    const ad = state.landFd.allotmentDraft;
-    ad.bataiLeaseMode = el.value || "50-50 Batai (Half Share)";
-    if (!ad.ownerNetShareManual) { const sug = computeSuggestedOwnerCropShare(ad.harvestGross, ad.inputCost, ad.bataiLeaseMode); ad.ownerNetShare = String(sug); const shareEl = document.getElementById("kh-lfd-allot-owner-share"); if (shareEl && "value" in shareEl) shareEl.value = sug > 0 ? String(sug) : ""; }
+  if (el.id === "kh-land-bill-mode") {
+    if (!state.landFd.billDraft) state.landFd.billDraft = createDefaultLandBillDraft("");
+    state.landFd.billDraft.paymentMode = el.value || "Cash";
     return;
   }
-  if (el.id === "kh-lfd-plot-mutation") { state.landFd.plotDraft.mutationStatus = el.value || "Completed (Mutated in Jamabandi)"; return; }
-  if (el.id === "kh-lfd-allot-season") { state.landFd.allotmentDraft.cropSeason = el.value || "Kharif (Paddy / Dhan)"; return; }
+  if (el.id === "kh-land-bill-status") {
+    if (!state.landFd.billDraft) state.landFd.billDraft = createDefaultLandBillDraft("");
+    state.landFd.billDraft.paymentStatus = el.value || "Paid";
+    const plot = (state.landFd.plots || []).find((p) => p.id === state.landFd.selectedPlotId);
+    const bat = plot?.currentBataidar;
+    const paidInput = document.getElementById("kh-land-bill-paid");
+    if (el.value === "Unpaid") {
+      state.landFd.billDraft.amountPaid = "0";
+      if (paidInput && "value" in paidInput) paidInput.value = "0";
+    } else if (el.value === "Paid" && plot && bat && (!String(state.landFd.billDraft.amountPaid || "").trim() || Number(state.landFd.billDraft.amountPaid) === 0)) {
+      const fullAmt = roundMoney2((Number(plot.areaDecimal) || 0) * (Number(bat.ratePerDecimal) || 0));
+      state.landFd.billDraft.amountPaid = fullAmt > 0 ? String(fullAmt) : "0";
+      if (paidInput && "value" in paidInput) paidInput.value = state.landFd.billDraft.amountPaid;
+    }
+    const previewEl = document.getElementById("kh-land-bill-live-preview");
+    if (plot && bat && previewEl && typeof renderLandLiveBillBalancePreviewHtml === "function") {
+      previewEl.innerHTML = renderLandLiveBillBalancePreviewHtml(plot.areaDecimal, bat.ratePerDecimal, state.landFd.billDraft);
+    }
+    return;
+  }
+  if (el.id === "kh-land-re-mode") {
+    if (!state.landFd.receiptEditDraft) state.landFd.receiptEditDraft = {};
+    state.landFd.receiptEditDraft.paymentMode = el.value || "Cash";
+    return;
+  }
+  if (el.id === "kh-land-re-status") {
+    if (!state.landFd.receiptEditDraft) state.landFd.receiptEditDraft = {};
+    state.landFd.receiptEditDraft.paymentStatus = el.value || "Paid";
+    if (el.value === "Unpaid") {
+      state.landFd.receiptEditDraft.amountPaid = "0";
+      const rePaid = document.getElementById("kh-land-re-paid");
+      if (rePaid && "value" in rePaid) rePaid.value = "0";
+    }
+    return;
+  }
   if (el.id === "kh-fd-source-place") { state.landFd.fdDraft.sourcePlace = el.value || ""; return; }
   if (el.id === "kh-fd-category") {
     const fdDraft = state.landFd.fdDraft;
@@ -3583,177 +3781,274 @@ if (!text) return;
 await sendPrivateChatMessage(text);
 return;
 }
-// Save Land Plot to Registry (Google Sheet: Land_Plots)
-if (form.id === "kh-lfd-plot-form") {
-const originalOwner = String(document.getElementById("kh-lfd-plot-owner")?.value || "").trim();
-const placeMauza = String(document.getElementById("kh-lfd-plot-place")?.value || "").trim();
-const khataNo = String(document.getElementById("kh-lfd-plot-khata")?.value || "").trim();
-const keshraNo = String(document.getElementById("kh-lfd-plot-keshra")?.value || "").trim();
-const katha = Number(document.getElementById("kh-lfd-plot-katha")?.value || 0);
-const ratePerKatha = Number(document.getElementById("kh-lfd-plot-rate")?.value || 0);
-const rawTotal = Number(document.getElementById("kh-lfd-plot-total")?.value || 0);
-if (!originalOwner || !placeMauza || !khataNo || !keshraNo || katha <= 0) {
-showToast("Please fill Owner, Place/Mauza, Khata No., Keshra No., and Katha.");
+// Create New Land Plot
+if (form.id === "kh-land-create-plot-form") {
+const ownerName = String(document.getElementById("kh-land-c-owner")?.value || "").trim();
+const location = String(document.getElementById("kh-land-c-location")?.value || "").trim();
+const locationNickname = String(document.getElementById("kh-land-c-nickname")?.value || "").trim();
+const areaDecimal = Number(document.getElementById("kh-land-c-area")?.value || 0);
+const oldKhataNo = String(document.getElementById("kh-land-c-old-khata")?.value || "").trim();
+const oldKhesraNo = String(document.getElementById("kh-land-c-old-khesra")?.value || "").trim();
+const newKhataNo = String(document.getElementById("kh-land-c-new-khata")?.value || "").trim();
+const newKhesraNo = String(document.getElementById("kh-land-c-new-khesra")?.value || "").trim();
+if (!ownerName || !location || !locationNickname || areaDecimal <= 0) {
+showToast("Please fill Owner Name, Location, Location Nickname, and a valid Plot Area (Decimal).");
 return;
 }
-const existingPlot = state.landFd.editingPlotId
-? (state.landFd.plots || []).find((p) => p.id === state.landFd.editingPlotId)
-: null;
 const plotPayload = {
-id: existingPlot ? existingPlot.id : `PLT_${Date.now()}`,
-originalOwner,
-placeMauza,
-khataNo,
-keshraNo,
-katha: roundMoney2(katha),
-ratePerKatha: roundMoney2(ratePerKatha),
-plotTotalValue: computeLandPlotTotalValue(katha, ratePerKatha, rawTotal > 0 ? rawTotal : null),
-originalDecimal: roundMoney2(document.getElementById("kh-lfd-plot-orig-dec")?.value || 0),
-surveyDecimal: roundMoney2(document.getElementById("kh-lfd-plot-surv-dec")?.value || 0),
-mutationStatus: String(document.getElementById("kh-lfd-plot-mutation")?.value || "Completed (Mutated in Jamabandi)").trim(),
-jamabandiNo: String(document.getElementById("kh-lfd-plot-jamabandi")?.value || "").trim(),
-lastMalguzariYear: String(document.getElementById("kh-lfd-plot-malguzari-year")?.value || "").trim(),
-plotNotes: String(document.getElementById("kh-lfd-plot-notes")?.value || "").trim(),
-kewalaLink: String(document.getElementById("kh-lfd-plot-kewala")?.value || "").trim(),
-khatiyanLink: String(document.getElementById("kh-lfd-plot-khatiyan")?.value || "").trim(),
-malguzariLink: String(document.getElementById("kh-lfd-plot-malguzari-link")?.value || "").trim(),
-plotMapLink: String(document.getElementById("kh-lfd-plot-map-link")?.value || "").trim(),
-status: existingPlot?.status || "Available",
-createdAt: existingPlot?.createdAt || getISTIsoTimestamp(),
+id: `PLT_${Date.now()}`,
+ownerName,
+location,
+locationNickname,
+areaDecimal: roundMoney2(areaDecimal),
+oldKhataNo,
+oldKhesraNo,
+newKhataNo,
+newKhesraNo,
+currentBataidar: null,
+createdAt: getISTIsoTimestamp(),
+updatedAt: getISTIsoTimestamp(),
 };
+state.landFd.plots = [plotPayload, ...(state.landFd.plots || []).filter((p) => p.id !== plotPayload.id)];
+state.landFd.createPlotDraft = createDefaultCreatePlotDraft();
+state.landFd.landView = "dashboard";
+persistLandRecordsV2LocalAndSession();
 state.landFd.saving = true;
 renderApp();
 try {
-const res = await callAppsScript("save_land_plot", { plot: plotPayload });
-if (res.ok && res.data) {
-applyLandFdDataToState(res.data);
-showToast("Land plot saved to Google Sheet Land_Plots.");
-} else {
-state.landFd.plots = [plotPayload, ...state.landFd.plots.filter((p) => p.id !== plotPayload.id)];
-showToast(res.error || "Saved locally; check Apps Script Web App deployment.");
-}
-state.landFd.activeForm = "";
-state.landFd.editingPlotId = "";
-state.landFd.plotDraft = createDefaultPlotDraft();
+const res = await callAppsScript("save_land_plot_v2", { plot: plotPayload });
+if (res.ok && res.data && res.data.schemaVersion === "land_v2") applyLandFdDataToState(res.data);
+showToast("New plot added to Land Record.");
 } finally {
 state.landFd.saving = false;
 renderApp();
 }
 return;
 }
-// Save Farming Partner (Google Sheet: Farming_Partners)
-if (form.id === "kh-lfd-partner-form") {
-const partnerName = String(document.getElementById("kh-lfd-partner-name")?.value || "").trim();
-if (!partnerName) {
-showToast("Please enter Partner Name (Farmer).");
+// Edit Plot Details (Section A)
+if (form.id === "kh-land-edit-plot-form") {
+const existingPlot = (state.landFd.plots || []).find((p) => p.id === state.landFd.selectedPlotId);
+if (!existingPlot) return;
+const ownerName = String(document.getElementById("kh-land-e-owner")?.value || "").trim();
+const location = String(document.getElementById("kh-land-e-location")?.value || "").trim();
+const locationNickname = String(document.getElementById("kh-land-e-nickname")?.value || "").trim();
+const areaDecimal = Number(document.getElementById("kh-land-e-area")?.value || 0);
+const oldKhataNo = String(document.getElementById("kh-land-e-old-khata")?.value || "").trim();
+const oldKhesraNo = String(document.getElementById("kh-land-e-old-khesra")?.value || "").trim();
+const newKhataNo = String(document.getElementById("kh-land-e-new-khata")?.value || "").trim();
+const newKhesraNo = String(document.getElementById("kh-land-e-new-khesra")?.value || "").trim();
+if (!ownerName || !location || !locationNickname || areaDecimal <= 0) {
+showToast("Please fill Owner Name, Location, Location Nickname, and a valid Plot Area (Decimal).");
 return;
 }
-const existingPartner = state.landFd.editingPartnerId
-? (state.landFd.partners || []).find((p) => p.id === state.landFd.editingPartnerId)
-: null;
-const partnerMobEl = document.getElementById("kh-lfd-partner-mobile");
-const partnerPhoneCheck = validateIndianPhone(partnerMobEl?.value || "", { required: false, label: "Partner Mobile Number" });
-if (!partnerPhoneCheck.valid) {
-if (partnerMobEl) partnerMobEl.focus();
-showToast(partnerPhoneCheck.error);
-return;
-}
-const partnerPayload = {
-id: existingPartner ? existingPartner.id : `PRT_${Date.now()}`,
-partnerName,
-aadhaarNumber: String(document.getElementById("kh-lfd-partner-aadhaar")?.value || "").trim(),
-mobileNumber: partnerPhoneCheck.formattedStorage,
-completeAddress: String(document.getElementById("kh-lfd-partner-address")?.value || "").trim(),
-notes: String(document.getElementById("kh-lfd-partner-notes")?.value || "").trim(),
-createdAt: existingPartner?.createdAt || getISTIsoTimestamp(),
+const updatedPlot = {
+...existingPlot,
+ownerName,
+location,
+locationNickname,
+areaDecimal: roundMoney2(areaDecimal),
+oldKhataNo,
+oldKhesraNo,
+newKhataNo,
+newKhesraNo,
+updatedAt: getISTIsoTimestamp(),
 };
+state.landFd.plots = (state.landFd.plots || []).map((p) => (p.id === updatedPlot.id ? updatedPlot : p));
+state.landFd.plotEditMode = false;
+state.landFd.plotEditDraft = null;
+if (updatedPlot.currentBataidar) {
+const nextDefaultTotal = roundMoney2(updatedPlot.areaDecimal * (Number(updatedPlot.currentBataidar.ratePerDecimal) || 0));
+state.landFd.billDraft = createDefaultLandBillDraft(nextDefaultTotal > 0 ? nextDefaultTotal : "");
+}
+persistLandRecordsV2LocalAndSession();
 state.landFd.saving = true;
 renderApp();
 try {
-const res = await callAppsScript("save_farming_partner", { partner: partnerPayload });
-if (res.ok && res.data) {
-applyLandFdDataToState(res.data);
-showToast("Farming partner saved to Google Sheet Farming_Partners.");
-} else {
-state.landFd.partners = [partnerPayload, ...state.landFd.partners.filter((p) => p.id !== partnerPayload.id)];
-showToast(res.error || "Saved locally; check Apps Script Web App deployment.");
-}
-state.landFd.editingPartnerId = "";
-state.landFd.partnerDraft = createDefaultPartnerDraft();
+const res = await callAppsScript("save_land_plot_v2", { plot: updatedPlot });
+if (res.ok && res.data && res.data.schemaVersion === "land_v2") applyLandFdDataToState(res.data);
+showToast("Plot details updated.");
 } finally {
 state.landFd.saving = false;
 renderApp();
 }
 return;
 }
-// Save Land Allotment & Total Calculations (Google Sheet: Land_Allotments)
-if (form.id === "kh-lfd-allotment-form") {
-const ad = state.landFd.allotmentDraft;
-const partnerId = String(document.getElementById("kh-lfd-allot-partner")?.value || ad.partnerId || "").trim();
-const partner = (state.landFd.partners || []).find((p) => p.id === partnerId);
-if (!partnerId || !partner) {
-showToast("Please choose a Farming Partner first.");
+// Add or Edit Current Bataidar (Section B)
+if (form.id === "kh-land-bataidar-form") {
+const existingPlot = (state.landFd.plots || []).find((p) => p.id === state.landFd.selectedPlotId);
+if (!existingPlot) return;
+const name = String(document.getElementById("kh-land-bat-name")?.value || "").trim();
+const aadhaar = String(document.getElementById("kh-land-bat-aadhaar")?.value || "").trim();
+const mobEl = document.getElementById("kh-land-bat-mobile");
+const mobCheck = validateBataidarMobile10Digit(mobEl?.value || "");
+const address = String(document.getElementById("kh-land-bat-address")?.value || "").trim();
+const rateRaw = document.getElementById("kh-land-bat-rate")?.value;
+const ratePerDecimal = Number(rateRaw);
+const notes = String(document.getElementById("kh-land-bat-notes")?.value || "").trim();
+if (!name) {
+showToast("Please enter Bataidar Name.");
+document.getElementById("kh-land-bat-name")?.focus();
 return;
 }
-if (!Array.isArray(ad.selectedPlotIds) || ad.selectedPlotIds.length === 0) {
-showToast("Please select at least one entered Land Plot to allot.");
+if (!mobCheck.valid) {
+showToast(mobCheck.error);
+if (mobEl) mobEl.focus();
 return;
 }
-const rateMode = String(document.getElementById("kh-lfd-allot-rate-mode")?.value || ad.rateMode || "Use Each Plot's Saved Rate");
-const customRatePerKatha = Number(document.getElementById("kh-lfd-allot-custom-rate")?.value || ad.customRatePerKatha || 0);
-const customTotalLandValue = Number(document.getElementById("kh-lfd-allot-custom-total")?.value || ad.customTotalLandValue || 0);
-const totalPaid = Number(document.getElementById("kh-lfd-allot-paid")?.value || 0);
-const totalAdjusted = Number(document.getElementById("kh-lfd-allot-adjusted")?.value || 0);
-const calc = computeLandAllotmentTotals({
-plots: state.landFd.plots,
-selectedPlotIds: ad.selectedPlotIds,
-rateMode,
-customRatePerKatha,
-customTotalLandValue,
-totalPaid,
-totalAdjusted,
+if (!Number.isFinite(ratePerDecimal) || ratePerDecimal < 0 || String(rateRaw ?? "").trim() === "") {
+showToast("Please enter a valid Rate per Decimal.");
+document.getElementById("kh-land-bat-rate")?.focus();
+return;
+}
+const cleanRate = roundMoney2(ratePerDecimal);
+const prevBat = existingPlot.currentBataidar && existingPlot.currentBataidar.name ? existingPlot.currentBataidar : null;
+const prevHistory = Array.isArray(prevBat?.rateHistory) && prevBat.rateHistory.length > 0
+? [...prevBat.rateHistory]
+: prevBat
+? [{ ratePerDecimal: roundMoney2(Number(prevBat.ratePerDecimal) || 0), changedAt: prevBat.assignedAt || getISTDateString() }]
+: [];
+const nextHistory = !prevBat
+? [{ ratePerDecimal: cleanRate, changedAt: getISTDateString() }]
+: roundMoney2(Number(prevBat.ratePerDecimal) || 0) !== cleanRate
+? [...prevHistory, { ratePerDecimal: cleanRate, changedAt: getISTDateString() }]
+: prevHistory;
+const nextBataidar = {
+bataidarSessionId: prevBat?.bataidarSessionId || `BAT_${Date.now()}`,
+name,
+aadhaar,
+mobile: mobCheck.digits,
+address,
+ratePerDecimal: cleanRate,
+notes,
+assignedAt: prevBat?.assignedAt || getISTDateString(),
+rateHistory: nextHistory,
+};
+const updatedPlot = {
+...existingPlot,
+currentBataidar: nextBataidar,
+updatedAt: getISTIsoTimestamp(),
+};
+const nextDefaultTotal = roundMoney2((Number(updatedPlot.areaDecimal) || 0) * cleanRate);
+state.landFd.plots = (state.landFd.plots || []).map((p) => (p.id === updatedPlot.id ? updatedPlot : p));
+state.landFd.bataidarFormOpen = false;
+state.landFd.bataidarEditMode = false;
+state.landFd.bataidarDraft = createDefaultBataidarDraft();
+state.landFd.billDraft = createDefaultLandBillDraft(nextDefaultTotal > 0 ? nextDefaultTotal : "");
+persistLandRecordsV2LocalAndSession();
+state.landFd.saving = true;
+renderApp();
+try {
+const res = await callAppsScript("save_land_plot_v2", { plot: updatedPlot });
+if (res.ok && res.data && res.data.schemaVersion === "land_v2") applyLandFdDataToState(res.data);
+showToast(prevBat ? "Bataidar updated (applies to future bills)." : "Bataidar assigned to plot.");
+} finally {
+state.landFd.saving = false;
+renderApp();
+}
+return;
+}
+// Generate Bill & Record Payment -> Save to Receipts (Section C)
+if (form.id === "kh-land-bill-form") {
+const plot = (state.landFd.plots || []).find((p) => p.id === state.landFd.selectedPlotId);
+const bat = plot?.currentBataidar;
+if (!plot || !bat || !bat.name) {
+showToast("Assign a Current Bataidar before generating a bill.");
+return;
+}
+const bd = state.landFd.billDraft || createDefaultLandBillDraft("");
+let periodLabel = "";
+if (bd.periodMode === "custom") {
+const pFrom = String(document.getElementById("kh-land-bill-period-from")?.value || "").trim();
+const pTo = String(document.getElementById("kh-land-bill-period-to")?.value || "").trim();
+if (!pFrom || !pTo) {
+showToast("Please enter both From and To for the period.");
+return;
+}
+periodLabel = `${pFrom} – ${pTo}`;
+} else {
+periodLabel = String(document.getElementById("kh-land-bill-period-year")?.value || "").trim();
+if (!periodLabel) {
+showToast("Please enter Period / Year.");
+return;
+}
+}
+const paymentDate = String(document.getElementById("kh-land-bill-date")?.value || getISTDateString()).trim();
+const paymentMode = String(document.getElementById("kh-land-bill-mode")?.value || "Cash").trim();
+const paymentStatus = String(document.getElementById("kh-land-bill-status")?.value || "Paid").trim();
+const paidRaw = document.getElementById("kh-land-bill-paid")?.value;
+const amountPaid = Number(paidRaw);
+if (!Number.isFinite(amountPaid) || amountPaid < 0 || String(paidRaw ?? "").trim() === "") {
+showToast("Please enter a valid Amount Paid (0 or higher).");
+return;
+}
+const snap = computeLandReceiptSnapshot({
+areaDecimal: plot.areaDecimal,
+ratePerDecimal: bat.ratePerDecimal,
+amountPaid,
+paymentStatus,
 });
-const existingAllot = state.landFd.editingAllotmentId
-? (state.landFd.allotments || []).find((a) => a.id === state.landFd.editingAllotmentId)
-: null;
-const allotmentPayload = {
-id: existingAllot ? existingAllot.id : `ALT_${Date.now()}`,
-partnerId: partner.id,
-partnerName: partner.partnerName,
-allottedPlotIds: [...ad.selectedPlotIds],
-allottedPlotSummary: calc.allottedPlotSummary,
-totalKatha: calc.totalKatha,
-totalDecimal: calc.totalDecimal,
-totalLandValue: calc.totalLandValue,
-rateMode,
-totalPaid: calc.totalPaid,
-totalAdjusted: calc.totalAdjusted,
-netSettled: calc.netSettled,
-balanceAmount: calc.balanceAmount,
-settlementStatus: calc.settlementStatus,
-allotmentDate: String(document.getElementById("kh-lfd-allot-date")?.value || getISTDateString()).trim(),
-cropSeason: String(document.getElementById("kh-lfd-allot-season")?.value || "Kharif (Paddy / Dhan)").trim(),
-bataiLeaseMode: String(document.getElementById("kh-lfd-allot-batai")?.value || "50-50 Batai (Half Share)").trim(),
-harvestGross: roundMoney2(document.getElementById("kh-lfd-allot-harvest")?.value || 0),
-inputCost: roundMoney2(document.getElementById("kh-lfd-allot-input-cost")?.value || 0),
-ownerNetShare: roundMoney2(document.getElementById("kh-lfd-allot-owner-share")?.value || 0),
-notes: String(document.getElementById("kh-lfd-allot-notes")?.value || "").trim(),
-createdAt: existingAllot?.createdAt || getISTIsoTimestamp(),
+const nowMs = Date.now();
+const receiptPayload = {
+id: `LRCP_${nowMs}`,
+plotId: plot.id,
+bataidarSessionId: bat.bataidarSessionId || "",
+bataidarNameSnapshot: bat.name,
+bataidarMobileSnapshot: bat.mobile || "",
+periodLabel,
+paymentDate,
+paymentMode,
+...snap,
+createdAtMs: nowMs,
+createdAt: getISTIsoTimestamp(),
+updatedAt: getISTIsoTimestamp(),
 };
+state.landFd.receipts = [receiptPayload, ...(state.landFd.receipts || [])];
+const resetTotal = roundMoney2((Number(plot.areaDecimal) || 0) * (Number(bat.ratePerDecimal) || 0));
+state.landFd.billDraft = createDefaultLandBillDraft(resetTotal > 0 ? resetTotal : "");
+persistLandRecordsV2LocalAndSession();
 state.landFd.saving = true;
 renderApp();
 try {
-const res = await callAppsScript("save_land_allotment", { allotment: allotmentPayload });
-if (res.ok && res.data) {
-applyLandFdDataToState(res.data);
-showToast("Land allotment saved to Google Sheet Land_Allotments.");
-} else {
-state.landFd.allotments = [allotmentPayload, ...state.landFd.allotments.filter((a) => a.id !== allotmentPayload.id)];
-showToast(res.error || "Saved locally; check Apps Script Web App deployment.");
+const res = await callAppsScript("save_land_receipt_v2", { receipt: receiptPayload });
+if (res.ok && res.data && res.data.schemaVersion === "land_v2") applyLandFdDataToState(res.data);
+showToast("Receipt saved permanently to Transaction History.");
+} finally {
+state.landFd.saving = false;
+renderApp();
 }
-state.landFd.activeForm = "";
-state.landFd.editingAllotmentId = "";
-state.landFd.allotmentDraft = createDefaultAllotmentDraft();
+return;
+}
+// Edit Existing Receipt while Preserving Historical Area & Rate Lock (Section D)
+if (form.id === "kh-land-receipt-edit-form") {
+const existingReceipt = (state.landFd.receipts || []).find((r) => r.id === state.landFd.editingReceiptId);
+if (!existingReceipt) return;
+const periodLabel = String(document.getElementById("kh-land-re-period")?.value || "").trim();
+const paymentDate = String(document.getElementById("kh-land-re-date")?.value || "").trim();
+const paymentMode = String(document.getElementById("kh-land-re-mode")?.value || "Cash").trim();
+const paymentStatus = String(document.getElementById("kh-land-re-status")?.value || "Paid").trim();
+const paidRaw = document.getElementById("kh-land-re-paid")?.value;
+const amountPaid = Number(paidRaw);
+if (!periodLabel || !paymentDate || !Number.isFinite(amountPaid) || amountPaid < 0) {
+showToast("Please enter valid Period, Date, and Amount Paid.");
+return;
+}
+const updatedReceipt = updateLockedLandReceiptSnapshot(existingReceipt, {
+periodLabel,
+paymentDate,
+paymentMode,
+paymentStatus,
+amountPaid,
+});
+state.landFd.receipts = (state.landFd.receipts || []).map((r) => (r.id === updatedReceipt.id ? updatedReceipt : r));
+state.landFd.editingReceiptId = "";
+state.landFd.receiptEditDraft = null;
+persistLandRecordsV2LocalAndSession();
+state.landFd.saving = true;
+renderApp();
+try {
+const res = await callAppsScript("save_land_receipt_v2", { receipt: updatedReceipt });
+if (res.ok && res.data && res.data.schemaVersion === "land_v2") applyLandFdDataToState(res.data);
+showToast("Receipt updated (historical Area & Rate remain locked).");
 } finally {
 state.landFd.saving = false;
 renderApp();

@@ -1484,17 +1484,27 @@ async function loadAdminPanelSheetData(section = "all", silent = false) {
 function applyLandFdDataToState(rawData) {
   if (!rawData || typeof rawData !== "object") return;
   const lfd = state.landFd;
-  if (Array.isArray(rawData.landPlots)) lfd.plots = rawData.landPlots;
-  if (Array.isArray(rawData.farmingPartners)) lfd.partners = rawData.farmingPartners;
-  if (Array.isArray(rawData.landAllotments)) lfd.allotments = rawData.landAllotments;
+  if (rawData.schemaVersion === "land_v2") {
+    if (Array.isArray(rawData.landPlots)) lfd.plots = rawData.landPlots;
+    if (Array.isArray(rawData.landReceipts)) lfd.receipts = rawData.landReceipts;
+    if (Array.isArray(rawData.formerBataidars)) lfd.formerBataidars = rawData.formerBataidars;
+    if (typeof saveLandRecordsV2Local === "function") {
+      saveLandRecordsV2Local({
+        plots: lfd.plots || [],
+        receipts: lfd.receipts || [],
+        formerBataidars: lfd.formerBataidars || [],
+      });
+    }
+  }
   if (Array.isArray(rawData.fdPortfolio)) lfd.fdPortfolio = rawData.fdPortfolio;
   lfd.loadedOnce = true;
   lfd.error = "";
   if (typeof khSessionCacheWrite === "function" && typeof KH_SESSION_CACHE_KEYS !== "undefined") {
     khSessionCacheWrite(KH_SESSION_CACHE_KEYS.LAND_FD, {
+      schemaVersion: "land_v2",
       landPlots: lfd.plots || [],
-      farmingPartners: lfd.partners || [],
-      landAllotments: lfd.allotments || [],
+      landReceipts: lfd.receipts || [],
+      formerBataidars: lfd.formerBataidars || [],
       fdPortfolio: lfd.fdPortfolio || [],
     });
   }
@@ -1507,8 +1517,8 @@ async function loadLandAndFdData(silent = false) {
     typeof serializeForChangeCheck === "function"
       ? serializeForChangeCheck({
           plots: lfd.plots,
-          partners: lfd.partners,
-          allotments: lfd.allotments,
+          receipts: lfd.receipts,
+          formerBataidars: lfd.formerBataidars,
           fdPortfolio: lfd.fdPortfolio,
           loadedOnce: lfd.loadedOnce,
           error: lfd.error,
@@ -1546,8 +1556,8 @@ async function loadLandAndFdData(silent = false) {
       typeof hasSerializedDataChanged !== "function" ||
       hasSerializedDataChanged(prevSnap, {
         plots: lfd.plots,
-        partners: lfd.partners,
-        allotments: lfd.allotments,
+        receipts: lfd.receipts,
+        formerBataidars: lfd.formerBataidars,
         fdPortfolio: lfd.fdPortfolio,
         loadedOnce: lfd.loadedOnce,
         error: lfd.error,

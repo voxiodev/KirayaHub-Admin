@@ -112,9 +112,11 @@ function hydrateFirebaseStateFromSessionCache() {
   if (state.landFd) {
     const cLandFd = khSessionCacheRead(KH_SESSION_CACHE_KEYS.LAND_FD, null);
     if (cLandFd && typeof cLandFd === "object") {
-      if (Array.isArray(cLandFd.landPlots)) state.landFd.plots = cLandFd.landPlots;
-      if (Array.isArray(cLandFd.farmingPartners)) state.landFd.partners = cLandFd.farmingPartners;
-      if (Array.isArray(cLandFd.landAllotments)) state.landFd.allotments = cLandFd.landAllotments;
+      if (cLandFd.schemaVersion === "land_v2") {
+        if (Array.isArray(cLandFd.landPlots)) state.landFd.plots = cLandFd.landPlots;
+        if (Array.isArray(cLandFd.landReceipts)) state.landFd.receipts = cLandFd.landReceipts;
+        if (Array.isArray(cLandFd.formerBataidars)) state.landFd.formerBataidars = cLandFd.formerBataidars;
+      }
       if (Array.isArray(cLandFd.fdPortfolio)) state.landFd.fdPortfolio = cLandFd.fdPortfolio;
       state.landFd.loadedOnce = true;
       status.hasLandFd = true;

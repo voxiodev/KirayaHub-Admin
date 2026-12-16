@@ -4536,140 +4536,317 @@ function roundMoney2(n) {
   return Math.round((num + Number.EPSILON) * 100) / 100;
 }
 
-function computeLandPlotTotalValue(katha, ratePerKatha, customTotalValue = null) {
-  if (
-    customTotalValue !== undefined &&
-    customTotalValue !== null &&
-    Number.isFinite(Number(customTotalValue)) &&
-    Number(customTotalValue) > 0
-  ) {
-    return roundMoney2(Number(customTotalValue));
+function validateBataidarMobile10Digit(raw) {
+  const digits = String(raw ?? "").replace(/\D/g, "");
+  if (!digits) {
+    return { valid: false, digits: "", error: "Mobile Number is required (exact 10 digits)." };
   }
-  const k = Math.max(0, Number(katha) || 0);
-  const r = Math.max(0, Number(ratePerKatha) || 0);
-  return roundMoney2(k * r);
+  if (!/^\d{10}$/.test(digits)) {
+    return {
+      valid: false,
+      digits,
+      error: `Mobile Number must be strictly 10 digits (got ${digits.length}).`,
+    };
+  }
+  return { valid: true, digits, error: "" };
 }
 
-function computeLandAllotmentTotals({
-  plots = [],
-  selectedPlotIds = [],
-  rateMode = "Use Each Plot's Saved Rate",
-  customRatePerKatha = 0,
-  customTotalLandValue = 0,
-  totalPaid = 0,
-  totalAdjusted = 0,
+function getDefaultLandPeriodYearLabel() {
+  const nowYear = Number(String(getISTDateString() || "2026-01-01").slice(0, 4)) || 2026;
+  return `${nowYear}-${nowYear + 1}`;
+}
+
+function computeLandReceiptSnapshot({
+  areaDecimal = 0,
+  ratePerDecimal = 0,
+  amountPaid = 0,
+  paymentStatus = "Paid",
 }) {
-  const idSet = new Set((selectedPlotIds || []).map((x) => String(x || "").trim()).filter(Boolean));
-  const selectedPlots = (plots || []).filter((p) => idSet.has(p.id));
-  const totalKatha = roundMoney2(selectedPlots.reduce((s, p) => s + Math.max(0, Number(p.katha) || 0), 0));
-  const totalDecimal = roundMoney2(
-    selectedPlots.reduce((s, p) => {
-      const dec = Number(p.surveyDecimal) > 0 ? Number(p.surveyDecimal) : Number(p.originalDecimal) || 0;
-      return s + Math.max(0, dec);
-    }, 0)
-  );
-  const mode = String(rateMode || "Use Each Plot's Saved Rate");
-  let totalLandValue = 0;
-  if (mode === "Custom Flat Rate per Katha") {
-    const customRate = Math.max(0, Number(customRatePerKatha) || 0);
-    totalLandValue = roundMoney2(totalKatha * customRate);
-  } else if (mode === "Custom Lump Sum Land Value") {
-    totalLandValue = roundMoney2(Math.max(0, Number(customTotalLandValue) || 0));
+  const area = roundMoney2(Math.max(0, Number(areaDecimal) || 0));
+  const rate = roundMoney2(Math.max(0, Number(ratePerDecimal) || 0));
+  const totalBillAmount = roundMoney2(area * rate);
+  const rawPaid = roundMoney2(Math.max(0, Number(amountPaid) || 0));
+  const paid = String(paymentStatus || "").trim() === "Unpaid" && rawPaid === 0 ? 0 : rawPaid;
+  const diff = roundMoney2(paid - totalBillAmount);
+  let dueAmount = 0;
+  let advanceAmount = 0;
+  let balanceType = "Paid";
+  let balanceAmount = 0;
+  if (diff < -0.005) {
+    dueAmount = roundMoney2(Math.abs(diff));
+    balanceType = "Due";
+    balanceAmount = dueAmount;
+  } else if (diff > 0.005) {
+    advanceAmount = roundMoney2(diff);
+    balanceType = "Advance";
+    balanceAmount = advanceAmount;
+  }
+  let resolvedStatus = String(paymentStatus || "").trim();
+  if (balanceType === "Due") {
+    resolvedStatus = paid <= 0 ? "Unpaid" : "Partial";
   } else {
-    totalLandValue = roundMoney2(
-      selectedPlots.reduce((s, p) => s + computeLandPlotTotalValue(p.katha, p.ratePerKatha, p.plotTotalValue), 0)
-    );
+    resolvedStatus = "Paid";
   }
-  const paid = roundMoney2(Math.max(0, Number(totalPaid) || 0));
-  const adjusted = roundMoney2(Math.max(0, Number(totalAdjusted) || 0));
-  const netSettled = roundMoney2(paid + adjusted);
-  const balanceAmount = roundMoney2(Math.max(0, totalLandValue - netSettled));
-  let settlementStatus = "Unpaid";
-  if (totalLandValue > 0 && netSettled >= totalLandValue) {
-    settlementStatus = "Paid";
-  } else if (netSettled > 0) {
-    settlementStatus = "Partial";
-  }
-  const allottedPlotSummary = selectedPlots
-    .map((p) => `${p.placeMauza || "Plot"} (Kh:${p.khataNo || "-"}/Ke:${p.keshraNo || "-"} · ${roundMoney2(p.katha)}K)`)
-    .join(" | ");
   return {
-    selectedPlots,
-    selectedCount: selectedPlots.length,
-    totalKatha,
-    totalDecimal,
-    totalLandValue,
-    totalPaid: paid,
-    totalAdjusted: adjusted,
-    netSettled,
+    plotAreaDecimalSnapshot: area,
+    ratePerDecimalSnapshot: rate,
+    totalBillAmount,
+    amountPaid: paid,
+    dueAmount,
+    advanceAmount,
+    balanceType,
     balanceAmount,
-    settlementStatus,
-    allottedPlotSummary,
+    paymentStatus: resolvedStatus,
   };
 }
 
-function computeSuggestedOwnerCropShare(harvestGross, inputCost, bataiLeaseMode) {
-  const gross = Math.max(0, Number(harvestGross) || 0);
-  const cost = Math.max(0, Number(inputCost) || 0);
-  const netHarvest = Math.max(0, gross - cost);
-  const mode = String(bataiLeaseMode || "");
-  if (mode.includes("60-40")) return roundMoney2(netHarvest * 0.4);
-  if (mode.includes("One-Third")) return roundMoney2(netHarvest / 3);
-  if (mode.includes("Fixed Cash")) return roundMoney2(netHarvest);
-  return roundMoney2(netHarvest * 0.5);
+function updateLockedLandReceiptSnapshot(existingReceipt, updates = {}) {
+  if (!existingReceipt || typeof existingReceipt !== "object") return null;
+  const lockedArea = roundMoney2(
+    Math.max(0, Number(existingReceipt.plotAreaDecimalSnapshot ?? existingReceipt.areaDecimalSnapshot ?? 0) || 0)
+  );
+  const lockedRate = roundMoney2(
+    Math.max(0, Number(existingReceipt.ratePerDecimalSnapshot ?? existingReceipt.rateApplied ?? 0) || 0)
+  );
+  const lockedTotal = roundMoney2(
+    Number(existingReceipt.totalBillAmount) > 0
+      ? Number(existingReceipt.totalBillAmount)
+      : lockedArea * lockedRate
+  );
+  const nextStatusInput =
+    updates.paymentStatus !== undefined ? String(updates.paymentStatus).trim() : existingReceipt.paymentStatus;
+  const nextPaidRaw =
+    updates.amountPaid !== undefined ? Number(updates.amountPaid) : Number(existingReceipt.amountPaid || 0);
+  const paid = nextStatusInput === "Unpaid" && (Number(nextPaidRaw) || 0) <= 0
+    ? 0
+    : roundMoney2(Math.max(0, Number(nextPaidRaw) || 0));
+  const diff = roundMoney2(paid - lockedTotal);
+  let dueAmount = 0;
+  let advanceAmount = 0;
+  let balanceType = "Paid";
+  let balanceAmount = 0;
+  if (diff < -0.005) {
+    dueAmount = roundMoney2(Math.abs(diff));
+    balanceType = "Due";
+    balanceAmount = dueAmount;
+  } else if (diff > 0.005) {
+    advanceAmount = roundMoney2(diff);
+    balanceType = "Advance";
+    balanceAmount = advanceAmount;
+  }
+  const resolvedStatus =
+    balanceType === "Due" ? (paid <= 0 ? "Unpaid" : "Partial") : "Paid";
+  return {
+    ...existingReceipt,
+    periodLabel:
+      updates.periodLabel !== undefined
+        ? String(updates.periodLabel || "").trim() || existingReceipt.periodLabel
+        : existingReceipt.periodLabel,
+    paymentDate:
+      updates.paymentDate !== undefined
+        ? String(updates.paymentDate || "").trim() || existingReceipt.paymentDate
+        : existingReceipt.paymentDate,
+    paymentMode:
+      updates.paymentMode !== undefined
+        ? String(updates.paymentMode || "").trim() || existingReceipt.paymentMode
+        : existingReceipt.paymentMode,
+    plotAreaDecimalSnapshot: lockedArea,
+    ratePerDecimalSnapshot: lockedRate,
+    totalBillAmount: lockedTotal,
+    amountPaid: paid,
+    dueAmount,
+    advanceAmount,
+    balanceType,
+    balanceAmount,
+    paymentStatus: resolvedStatus,
+    updatedAt: getISTIsoTimestamp(),
+  };
 }
 
-function computeLandRegistryDashboardSummary(plots, partners, allotments) {
-  const allottedIds = new Set();
-  for (const alt of allotments || []) {
-    for (const pid of alt.allottedPlotIds || []) {
-      if (pid) allottedIds.add(pid);
+function getReceiptsForPlotSorted(plotId, receipts = []) {
+  const targetId = String(plotId || "").trim();
+  return (Array.isArray(receipts) ? receipts : [])
+    .filter((r) => r && String(r.plotId || "").trim() === targetId)
+    .sort((a, b) => {
+      const ta = Number(a.createdAtMs || 0) || Date.parse(a.paymentDate || a.createdAt || "") || 0;
+      const tb = Number(b.createdAtMs || 0) || Date.parse(b.paymentDate || b.createdAt || "") || 0;
+      return tb - ta;
+    });
+}
+
+function computePlotCardPaymentSummary(plot, receipts = []) {
+  const p = plot || {};
+  const bat = p.currentBataidar && p.currentBataidar.name ? p.currentBataidar : null;
+  if (!bat) {
+    return {
+      hasBataidar: false,
+      bataidarName: "Not Assigned",
+      statusType: "Not Assigned",
+      badgeText: "Not Assigned",
+      latestPeriod: "",
+      dueOrAdvanceAmount: 0,
+      receiptCount: 0,
+    };
+  }
+  const batSid = String(bat.bataidarSessionId || "").trim();
+  const plotReceipts = getReceiptsForPlotSorted(p.id, receipts);
+  const currentBatReceipts = batSid
+    ? plotReceipts.filter(
+        (r) =>
+          String(r.bataidarSessionId || "").trim() === batSid ||
+          (!r.bataidarSessionId &&
+            String(r.bataidarNameSnapshot || "").trim().toLowerCase() ===
+              String(bat.name || "").trim().toLowerCase())
+      )
+    : plotReceipts;
+  if (currentBatReceipts.length === 0) {
+    return {
+      hasBataidar: true,
+      bataidarName: bat.name,
+      statusType: "No Receipt",
+      badgeText: "No Receipt Yet",
+      latestPeriod: "Awaiting Bill",
+      dueOrAdvanceAmount: 0,
+      receiptCount: 0,
+    };
+  }
+  const latest = currentBatReceipts[0];
+  let totalBilled = 0;
+  let totalPaid = 0;
+  for (const r of currentBatReceipts) {
+    totalBilled = roundMoney2(totalBilled + Math.max(0, Number(r.totalBillAmount) || 0));
+    totalPaid = roundMoney2(totalPaid + Math.max(0, Number(r.amountPaid) || 0));
+  }
+  const netDiff = roundMoney2(totalPaid - totalBilled);
+  let statusType = "Paid";
+  let badgeText = "Paid";
+  let dueOrAdvanceAmount = 0;
+  if (netDiff < -0.005) {
+    statusType = "Due";
+    dueOrAdvanceAmount = roundMoney2(Math.abs(netDiff));
+    badgeText = `Due · ₹${formatINR(dueOrAdvanceAmount)}`;
+  } else if (netDiff > 0.005) {
+    statusType = "Advance";
+    dueOrAdvanceAmount = roundMoney2(netDiff);
+    badgeText = `Advance · ₹${formatINR(dueOrAdvanceAmount)}`;
+  }
+  return {
+    hasBataidar: true,
+    bataidarName: bat.name,
+    statusType,
+    badgeText,
+    latestPeriod: String(latest.periodLabel || "").trim() || "-",
+    dueOrAdvanceAmount,
+    receiptCount: currentBatReceipts.length,
+    totalBilled,
+    totalPaid,
+  };
+}
+
+function archiveAndRemoveBataidarFromPlot({ plot, receipts = [], nowMs = Date.now() }) {
+  if (!plot || !plot.currentBataidar) {
+    return { ok: false, error: "No active Bataidar assigned to this plot." };
+  }
+  const bat = plot.currentBataidar;
+  const batSid = String(bat.bataidarSessionId || "").trim();
+  const plotReceipts = getReceiptsForPlotSorted(plot.id, receipts);
+  const batReceipts = batSid
+    ? plotReceipts.filter(
+        (r) =>
+          String(r.bataidarSessionId || "").trim() === batSid ||
+          (!r.bataidarSessionId &&
+            String(r.bataidarNameSnapshot || "").trim().toLowerCase() ===
+              String(bat.name || "").trim().toLowerCase())
+      )
+    : plotReceipts;
+
+  let totalBilled = 0;
+  let totalPaid = 0;
+  for (const r of batReceipts) {
+    totalBilled = roundMoney2(totalBilled + Math.max(0, Number(r.totalBillAmount) || 0));
+    totalPaid = roundMoney2(totalPaid + Math.max(0, Number(r.amountPaid) || 0));
+  }
+  const netDiff = roundMoney2(totalPaid - totalBilled);
+  let balanceType = "Settled";
+  let dueAmount = 0;
+  let advanceAmount = 0;
+  if (netDiff < -0.005) {
+    balanceType = "Due";
+    dueAmount = roundMoney2(Math.abs(netDiff));
+  } else if (netDiff > 0.005) {
+    balanceType = "Advance";
+    advanceAmount = roundMoney2(netDiff);
+  }
+
+  const rawRates = Array.isArray(bat.rateHistory) && bat.rateHistory.length > 0
+    ? bat.rateHistory
+    : [{ ratePerDecimal: roundMoney2(Number(bat.ratePerDecimal) || 0), changedAt: bat.assignedAt || getISTDateString() }];
+  for (const r of batReceipts) {
+    const rRate = roundMoney2(Number(r.ratePerDecimalSnapshot) || 0);
+    if (rRate > 0 && !rawRates.some((x) => roundMoney2(Number(x.ratePerDecimal) || 0) === rRate)) {
+      rawRates.push({ ratePerDecimal: rRate, changedAt: r.paymentDate || "" });
     }
   }
-  let allottedPlotCount = 0;
-  let availablePlotCount = 0;
-  let totalKatha = 0;
-  let totalDecimal = 0;
-  let totalLandValue = 0;
-  for (const p of plots || []) {
-    const isAllotted = allottedIds.has(p.id) || p.status === "Allotted";
-    if (isAllotted) allottedPlotCount += 1;
-    else availablePlotCount += 1;
-    totalKatha = roundMoney2(totalKatha + Math.max(0, Number(p.katha) || 0));
-    const dec = Number(p.surveyDecimal) > 0 ? Number(p.surveyDecimal) : Number(p.originalDecimal) || 0;
-    totalDecimal = roundMoney2(totalDecimal + Math.max(0, dec));
-    totalLandValue = roundMoney2(totalLandValue + computeLandPlotTotalValue(p.katha, p.ratePerKatha, p.plotTotalValue));
-  }
-  let paidCount = 0;
-  let partialCount = 0;
-  let unpaidCount = 0;
-  let totalSettled = 0;
-  let totalPendingBalance = 0;
-  const activePartnerSet = new Set();
-  for (const a of allotments || []) {
-    if (a.partnerId) activePartnerSet.add(a.partnerId);
-    else if (a.partnerName) activePartnerSet.add(a.partnerName.toLowerCase());
-    if (a.settlementStatus === "Paid") paidCount += 1;
-    else if (a.settlementStatus === "Partial") partialCount += 1;
-    else unpaidCount += 1;
-    totalSettled = roundMoney2(totalSettled + Math.max(0, Number(a.netSettled) || 0));
-    totalPendingBalance = roundMoney2(totalPendingBalance + Math.max(0, Number(a.balanceAmount) || 0));
+
+  const archiveRecord = {
+    id: `FBAT_${nowMs}`,
+    bataidarSessionId: batSid || `BAT_${nowMs}`,
+    plotId: plot.id,
+    plotOwnerName: String(plot.ownerName || "").trim(),
+    plotLocation: String(plot.location || "").trim(),
+    plotNickname: String(plot.locationNickname || "").trim(),
+    areaDecimal: roundMoney2(Number(plot.areaDecimal) || 0),
+    name: String(bat.name || "").trim(),
+    aadhaar: String(bat.aadhaar || "").trim(),
+    mobile: String(bat.mobile || "").trim(),
+    address: String(bat.address || "").trim(),
+    notes: String(bat.notes || "").trim(),
+    lastRatePerDecimal: roundMoney2(Number(bat.ratePerDecimal) || 0),
+    rateHistory: rawRates,
+    totalBilled,
+    totalPaid,
+    dueAmount,
+    advanceAmount,
+    balanceType,
+    receiptCount: batReceipts.length,
+    assignedAt: String(bat.assignedAt || "").trim(),
+    removedAt: getISTDateString(),
+    removedAtMs: nowMs,
+  };
+
+  const updatedPlot = {
+    ...plot,
+    currentBataidar: null,
+    updatedAt: getISTIsoTimestamp(),
+  };
+
+  return {
+    ok: true,
+    updatedPlot,
+    archiveRecord,
+  };
+}
+
+function loadLandRecordsV2Local() {
+  const raw = loadLocalFallback(STORAGE_KEYS.LAND_RECORDS_V2, null);
+  if (!raw || typeof raw !== "object") {
+    return { plots: [], receipts: [], formerBataidars: [] };
   }
   return {
-    totalPlots: (plots || []).length,
-    allottedPlotCount,
-    availablePlotCount,
-    totalKatha,
-    totalDecimal,
-    totalLandValue,
-    savedPartnersCount: (partners || []).length,
-    activePartnersCount: activePartnerSet.size,
-    paidCount,
-    partialCount,
-    unpaidCount,
-    totalSettled,
-    totalPendingBalance,
+    plots: Array.isArray(raw.plots) ? raw.plots : [],
+    receipts: Array.isArray(raw.receipts) ? raw.receipts : [],
+    formerBataidars: Array.isArray(raw.formerBataidars) ? raw.formerBataidars : [],
   };
+}
+
+function saveLandRecordsV2Local({ plots = [], receipts = [], formerBataidars = [] } = {}) {
+  saveLocalFallback(STORAGE_KEYS.LAND_RECORDS_V2, {
+    schemaVersion: "land_v2",
+    plots: Array.isArray(plots) ? plots : [],
+    receipts: Array.isArray(receipts) ? receipts : [],
+    formerBataidars: Array.isArray(formerBataidars) ? formerBataidars : [],
+    savedAtMs: Date.now(),
+  });
 }
 
 function isSavingFdCategory(category) {
@@ -4825,58 +5002,40 @@ function computeFiveYearFdCashflowAndTds(fdPortfolio, tdsRatePercent = 10, tdsAn
   };
 }
 
-function createDefaultPlotDraft() {
+function createDefaultCreatePlotDraft() {
   return {
-    originalOwner: "",
-    placeMauza: "",
-    khataNo: "",
-    keshraNo: "",
-    katha: "",
-    ratePerKatha: "",
-    plotTotalValue: "",
-    customTotalOverride: false,
-    originalDecimal: "",
-    surveyDecimal: "",
-    mutationStatus: "Completed (Mutated in Jamabandi)",
-    jamabandiNo: "",
-    lastMalguzariYear: "",
-    plotNotes: "",
-    kewalaLink: "",
-    khatiyanLink: "",
-    malguzariLink: "",
-    plotMapLink: "",
+    ownerName: "",
+    location: "",
+    locationNickname: "",
+    areaDecimal: "",
+    oldKhataNo: "",
+    oldKhesraNo: "",
+    newKhataNo: "",
+    newKhesraNo: "",
   };
 }
 
-function createDefaultPartnerDraft() {
+function createDefaultBataidarDraft() {
   return {
-    partnerName: "",
-    aadhaarNumber: "",
-    mobileNumber: "",
-    completeAddress: "",
+    name: "",
+    aadhaar: "",
+    mobile: "",
+    address: "",
+    ratePerDecimal: "",
     notes: "",
   };
 }
 
-function createDefaultAllotmentDraft() {
+function createDefaultLandBillDraft(defaultTotalBill = "") {
   return {
-    partnerId: "",
-    selectedPlotIds: [],
-    plotSearch: "",
-    plotStatusFilter: "all",
-    rateMode: "Use Each Plot's Saved Rate",
-    customRatePerKatha: "",
-    customTotalLandValue: "",
-    totalPaid: "",
-    totalAdjusted: "",
-    allotmentDate: getISTDateString(),
-    cropSeason: "Kharif (Paddy / Dhan)",
-    bataiLeaseMode: "50-50 Batai (Half Share)",
-    harvestGross: "",
-    inputCost: "",
-    ownerNetShare: "",
-    ownerNetShareManual: false,
-    notes: "",
+    periodMode: "year",
+    periodYear: getDefaultLandPeriodYearLabel(),
+    periodFrom: "",
+    periodTo: "",
+    paymentDate: getISTDateString(),
+    paymentMode: "Cash",
+    paymentStatus: "Paid",
+    amountPaid: defaultTotalBill !== "" && defaultTotalBill !== null && defaultTotalBill !== undefined ? String(defaultTotalBill) : "",
   };
 }
 
@@ -4910,9 +5069,14 @@ function initDynamicStateDefaults() {
     secondaryPhone: String(defContact?.secondaryPhone || ""),
     address: String(defContact?.address || ""),
   };
-  state.landFd.plotDraft = createDefaultPlotDraft();
-  state.landFd.partnerDraft = createDefaultPartnerDraft();
-  state.landFd.allotmentDraft = createDefaultAllotmentDraft();
+  const localLand = loadLandRecordsV2Local();
+  state.landFd.plots = localLand.plots;
+  state.landFd.receipts = localLand.receipts;
+  state.landFd.formerBataidars = localLand.formerBataidars;
+  state.landFd.createPlotDraft = createDefaultCreatePlotDraft();
+  state.landFd.plotEditDraft = createDefaultCreatePlotDraft();
+  state.landFd.bataidarDraft = createDefaultBataidarDraft();
+  state.landFd.billDraft = createDefaultLandBillDraft();
   state.landFd.fdDraft = createDefaultFdDraft();
 }
 

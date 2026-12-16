@@ -2281,12 +2281,11 @@ function renderTabRenterHistory(property, flat) {
                       </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                      <button type="button" data-rh-delete="${esc(prof.id)}" data-testid="rh-delete-profile-${esc(prof.id)}" title="Delete Renter Record" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition">${iconHtml("trash-2", "h-3.5 w-3.5")}<span>Delete</span></button>
                       ${
                         !isActive
                           ? `<button type="button" data-rh-view="${esc(prof.id)}" data-testid="rh-view-profile-${esc(prof.id)}" class="inline-flex items-center gap-1.5 rounded-xl bg-[#007BFF] hover:bg-blue-500 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition">${iconHtml("eye", "h-3.5 w-3.5")}<span>View Profile</span></button>
                       <button type="button" data-rh-edit="${esc(prof.id)}" data-testid="rh-edit-profile-${esc(prof.id)}" class="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition">${iconHtml("pencil", "h-3.5 w-3.5")}<span>Edit Profile</span></button>`
-                          : ""
+                          : `<button type="button" data-rh-delete="${esc(prof.id)}" data-testid="rh-delete-profile-${esc(prof.id)}" title="Delete Renter Record" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition">${iconHtml("trash-2", "h-3.5 w-3.5")}<span>Delete</span></button>`
                       }
                     </div>
                   </div>
@@ -2355,9 +2354,10 @@ function renderTabRenterHistory(property, flat) {
         viewing && viewingSummary
           ? `<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4 overflow-y-auto" role="dialog" aria-modal="true" data-testid="rh-view-profile-modal">
               <div class="w-full max-w-4xl rounded-3xl border border-white/20 bg-slate-900 text-white shadow-2xl overflow-hidden my-auto">
-                <div class="flex items-center justify-between border-b border-white/15 bg-slate-950/80 px-6 py-4 gap-3">
+                <div class="flex flex-wrap items-center justify-between border-b border-white/15 bg-slate-950/80 px-4 sm:px-6 py-4 gap-3">
                   <div class="flex items-center gap-2.5 min-w-0">${iconHtml("user-check", "h-5 w-5 text-sky-400 shrink-0")}<div class="min-w-0"><h3 class="text-lg font-extrabold truncate">${esc(viewing.renterName)}</h3><p class="text-xs text-slate-300 truncate">${esc(viewing.propertyName)} — ${esc(viewing.flatName)} · Unique ID: ${esc(viewing.uniqueId || viewing.renterId)} (${esc(viewing.status)})</p></div></div>
-                  <div class="flex items-center gap-2 shrink-0">
+                  <div class="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                    <button type="button" data-rh-delete="${esc(viewing.id)}" data-testid="rh-delete-profile-${esc(viewing.id)}" title="Delete Renter Record" class="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 px-3.5 py-2 text-xs font-bold text-white cursor-pointer transition whitespace-nowrap">${iconHtml("trash-2", "h-3.5 w-3.5")}<span>Delete</span></button>
                     ${
                       isLeftStatusRecord(viewing)
                         ? viewingEligibility?.canReactivate
