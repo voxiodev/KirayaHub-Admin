@@ -74,7 +74,7 @@ function loadAlertsContext() {
 
 const ctx = loadAlertsContext();
 
-test("Contact Info form marks Contact Name, Support Email, Secondary Phone, and Address as important and required", () => {
+test("Contact Info form renders Contact Name, Support Email, Secondary Phone, and Address as standard optional fields without Important markers", () => {
   const html = ctx.renderAdminControlOverlayPanel([], []);
   for (const id of [
     "kh-ap-contact-name",
@@ -84,31 +84,32 @@ test("Contact Info form marks Contact Name, Support Email, Secondary Phone, and 
   ]) {
     const labelMatch = html.match(new RegExp(`<label for="${id}"[^>]*>([\\s\\S]*?)<\\/label>`));
     assert.ok(labelMatch, `Label for ${id} should exist`);
-    assert.match(labelMatch[0], /kh-contact-important-label/);
-    assert.match(labelMatch[1], /kh-contact-req-star/);
-    assert.match(labelMatch[1], /Important/);
+    assert.doesNotMatch(labelMatch[0], /kh-contact-important-label/);
+    assert.doesNotMatch(labelMatch[1], /kh-contact-req-star/);
+    assert.doesNotMatch(labelMatch[1], /Important/);
 
     const inputMatch = html.match(new RegExp(`<input id="${id}"[^>]*>`));
     assert.ok(inputMatch, `Input ${id} should exist`);
-    assert.match(inputMatch[0], /\brequired\b/);
-    assert.match(inputMatch[0], /kh-contact-important-input/);
+    assert.doesNotMatch(inputMatch[0], /\brequired\b/);
+    assert.doesNotMatch(inputMatch[0], /kh-contact-important-input/);
   }
 });
 
-test("app-bootstrap contact form submit handler validates required email, secondary phone, and address", () => {
+test("app-bootstrap contact form submit handler keeps Secondary Phone, Email, Name, and Address optional while keeping Primary Phone required", () => {
   const bootSrc = fs.readFileSync(path.join(__dirname, "..", "js", "app-bootstrap.js"), "utf8");
   const blockMatch = bootSrc.match(/if \(form\.id === "kh-ap-contact-form"\) \{[\s\S]*?rowPayload/);
   assert.ok(blockMatch, "Contact form handler should exist");
   const block = blockMatch[0];
-  assert.match(block, /validateIndianPhone\(phone2El\?\.value \|\| "", \{ required: true, label: "Secondary \/ Emergency Phone" \}\)/);
-  assert.match(block, /if \(!email\)/);
-  assert.match(block, /if \(!address\)/);
+  assert.match(block, /validateIndianPhone\(phoneEl\?\.value \|\| "", \{ required: true, label: "Primary Phone" \}\)/);
+  assert.match(block, /validateIndianPhone\(phone2El\?\.value \|\| "", \{ required: false, label: "Secondary \/ Emergency Phone" \}\)/);
+  assert.doesNotMatch(block, /Please enter a contact \/ office name\./);
+  assert.doesNotMatch(block, /Please enter a Support Email\./);
+  assert.doesNotMatch(block, /Please enter an Office \/ Property Address\./);
 });
 
-test("styles.css styles important contact labels and inputs for both light and dark modes", () => {
+test("styles.css does not apply kh-contact-important styling", () => {
   const css = fs.readFileSync(path.join(__dirname, "..", "css", "styles.css"), "utf8");
-  assert.match(css, /\[data-theme="light"\] \.kh-admin-overlay-panel input\.kh-contact-important-input/);
-  assert.match(css, /\[data-theme="dark"\] \.kh-admin-overlay-panel input\.kh-contact-important-input/);
-  assert.match(css, /\[data-theme="light"\] \.kh-admin-overlay-panel \.kh-contact-imp-tag/);
-  assert.match(css, /\[data-theme="dark"\] \.kh-admin-overlay-panel \.kh-contact-imp-tag/);
+  assert.doesNotMatch(css, /kh-contact-important-input/);
+  assert.doesNotMatch(css, /kh-contact-imp-tag/);
 });
+

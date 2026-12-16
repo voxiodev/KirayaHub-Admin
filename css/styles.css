@@ -214,33 +214,6 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
   background-color: #ffffff !important;
   color: #0f172a !important;
 }
-.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel .kh-contact-important-label {
-  color: #0f172a !important;
-}
-.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel .kh-contact-req-star {
-  color: #e11d48 !important;
-  font-weight: 800;
-}
-.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel .kh-contact-imp-tag {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background-color: #fef3c7;
-  border: 1px solid #fcd34d;
-  color: #92400e;
-}
-.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel input.kh-contact-important-input:not([type="file"]):not([type="checkbox"]):not([type="radio"]) {
-  background-color: #fffbeb !important;
-  border: 1.5px solid #d97706 !important;
-  color: #0f172a !important;
-}
-.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel input.kh-contact-important-input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):focus {
-  border-color: #b45309 !important;
-  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.2) !important;
-}
 .kh-app-shell .kh-admin-overlay-panel .kh-ap-solid-text,
 .kh-app-shell .kh-admin-overlay-panel .kh-ap-solid-text span,
 .kh-app-shell .kh-admin-overlay-panel .kh-ap-solid-text i {
@@ -2976,33 +2949,6 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
   background-color: #020617 !important;
   border: 1px solid #334155 !important;
   color: #f8fafc !important;
-}
-.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel .kh-contact-important-label {
-  color: #f8fafc !important;
-}
-.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel .kh-contact-req-star {
-  color: #fb7185 !important;
-  font-weight: 800;
-}
-.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel .kh-contact-imp-tag {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background-color: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(251, 191, 36, 0.45);
-  color: #fbbf24;
-}
-.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel input.kh-contact-important-input:not([type="file"]):not([type="checkbox"]):not([type="radio"]) {
-  background-color: #0b1120 !important;
-  border: 1.5px solid #f59e0b !important;
-  color: #f8fafc !important;
-}
-.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel input.kh-contact-important-input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):focus {
-  border-color: #fbbf24 !important;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.24) !important;
 }
 .kh-app-shell[data-theme="dark"] .kh-private-chat-widget .kh-chat-search-input:focus,
 .kh-app-shell[data-theme="dark"] .kh-private-chat-widget .kh-chat-msg-input:focus {
