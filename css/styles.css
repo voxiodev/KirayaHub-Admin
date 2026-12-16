@@ -4563,6 +4563,22 @@ html[data-theme="dark"] body[data-page="home"] {
 .kh-app-shell[data-theme="light"] .kh-receipt-sheet .kh-rv-note-bar > div:first-child {
   color: #b91c1c !important;
 }
+.kh-receipt-sheet.kh-wa-hide-notes .kh-rv-note-bar > div:first-child,
+.kh-app-shell[data-theme="dark"] .kh-receipt-sheet.kh-wa-hide-notes .kh-rv-note-bar > div:first-child,
+.kh-app-shell[data-theme="light"] .kh-receipt-sheet.kh-wa-hide-notes .kh-rv-note-bar > div:first-child {
+  display: none !important;
+}
+.kh-receipt-sheet .kh-rv-ticket-grid.kh-wa-single-col {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+.kh-receipt-sheet .kh-rv-left-col.kh-wa-no-divider {
+  border-right: none !important;
+  border-bottom: none !important;
+}
+.kh-receipt-sheet .kh-rv-left-col.kh-wa-no-divider::before,
+.kh-receipt-sheet .kh-rv-left-col.kh-wa-no-divider::after {
+  display: none !important;
+}
 .kh-receipt-sheet .kh-receipt-footer,
 .kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-receipt-footer,
 .kh-app-shell[data-theme="light"] .kh-receipt-sheet .kh-receipt-footer {

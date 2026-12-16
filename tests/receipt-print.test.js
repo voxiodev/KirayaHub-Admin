@@ -418,5 +418,268 @@ test("receipt modal note line (.kh-rv-note-bar > div:first-child) uses red color
   );
 });
 
+function loadLayoutContext(stateOverrides = {}) {
+  const utilsPath = path.join(__dirname, "..", "js", "utils.js");
+  const layoutPath = path.join(__dirname, "..", "js", "layout-shared.js");
+  const drawnTexts = [];
+  const fakeCanvasCtx = {
+    scale() {},
+    fillRect() {},
+    strokeRect() {},
+    beginPath() {},
+    closePath() {},
+    roundRect() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    arc() {},
+    fill() {},
+    stroke() {},
+    save() {},
+    restore() {},
+    clip() {},
+    setLineDash() {},
+    drawImage() {},
+    measureText(str) {
+      return { width: String(str || "").length * 7 };
+    },
+    createLinearGradient() {
+      return { addColorStop() {} };
+    },
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+    fillText(str) {
+      drawnTexts.push(String(str ?? ""));
+    },
+  };
+  const ctx = {
+    console,
+    Math,
+    Date,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    JSON,
+    RegExp,
+    Error,
+    Map,
+    Set,
+    Intl,
+    Promise,
+    parseInt,
+    parseFloat,
+    isNaN,
+    isFinite,
+    encodeURIComponent,
+    decodeURIComponent,
+    atob,
+    Buffer,
+    URLSearchParams,
+    IST_OFFSET_MS: 5.5 * 60 * 60 * 1000,
+    IST_TIMEZONE: "Asia/Kolkata",
+    File: class MockFile {
+      constructor(parts, name, opts) {
+        this.parts = parts;
+        this.name = name;
+        this.type = opts?.type || "";
+      }
+    },
+    Blob: class MockBlob {
+      constructor(parts, opts) {
+        this.parts = parts;
+        this.type = opts?.type || "";
+      }
+    },
+    window: {},
+    document: {
+      createElement(tag) {
+        if (tag === "canvas") {
+          return {
+            width: 0,
+            height: 0,
+            getContext() {
+              return fakeCanvasCtx;
+            },
+            toBlob(cb) {
+              cb(new ctx.Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }));
+            },
+          };
+        }
+        return {};
+      },
+    },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    iconHtml: (name) => `<svg data-icon="${name}"></svg>`,
+    ensureReceiptQrDataUrl: async () => "",
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(utilsPath, "utf8"), ctx, { filename: "js/utils.js" });
+  ctx.state = {
+    receiptBill: null,
+    receiptQrUrl: "",
+    receiptWhatsAppMenuOpen: false,
+    receiptWhatsAppSelected: {},
+    ...stateOverrides,
+  };
+  vm.runInContext(fs.readFileSync(layoutPath, "utf8"), ctx, { filename: "js/layout-shared.js" });
+  return { ctx, drawnTexts };
+}
+
+test("renderSelectedReceiptImageFile excludes unchecked items and matches WhatsApp checked keys (including additional)", async () => {
+  const bill = {
+    id: "bill_filter_01",
+    propertyName: "Sunrise Heights",
+    flatName: "Flat 302",
+    renterName: "Aarav Sharma",
+    billingMonth: "April 2026",
+    billingMonthKey: "2026-04",
+    billingDate: "2026-04-05",
+    paymentMode: "UPI",
+    baseRent: 14500,
+    electricity: { prevReading: 1200, currentReading: 1280, units: 80, ratePerUnit: 8, additionalCharge: 0, charge: 640 },
+    pngGas: { prevReading: 40, currentReading: 45, units: 5, ratePerUnit: 50, additionalCharge: 0, charge: 250 },
+    water: { prevReading: 10, currentReading: 12, units: 2, ratePerUnit: 100, additionalCharge: 0, charge: 200 },
+    customChargeName: "Parking Maintenance",
+    netAdditional: 500,
+    carryForwardType: "due",
+    carryForwardAmount: 1000,
+    grandTotalBilled: 17090,
+    totalAmountPaid: 15000,
+    closingBalance: 2090,
+    notes: "Pay before 5th of every month.",
+    upiId: "owner@okaxis",
+    upiDisplayName: "Sunrise Owner",
+    ownerPhone: "9876543210",
+  };
+
+  // Case 1: Only baseRent, electricity, additional, grandTotal are checked; all else unchecked
+  const { ctx, drawnTexts } = loadLayoutContext();
+  const selectedMap1 = {
+    header: false,
+    billingDate: false,
+    propertyFlat: false,
+    tenant: false,
+    baseRent: true,
+    electricity: true,
+    pngGas: false,
+    water: false,
+    additional: true,
+    carryForward: false,
+    grandTotal: true,
+    amountPaid: false,
+    closingBalance: false,
+    upiDetails: false,
+    ownerPhone: false,
+    notes: false,
+  };
+
+  const res1 = await ctx.renderSelectedReceiptImageFile(bill, selectedMap1, "");
+  assert.deepEqual(res1.includedKeys, ["baseRent", "electricity", "additional", "grandTotal"]);
+
+  const joined1 = drawnTexts.join("\n");
+  assert.match(joined1, /Base Monthly Rent/);
+  assert.match(joined1, /Electricity/);
+  assert.match(joined1, /Parking Maintenance/);
+  assert.match(joined1, /Grand Total/);
+
+  // Unchecked items must be completely absent from the generated canvas image
+  assert.doesNotMatch(joined1, /MONTHLY RENT/);
+  assert.doesNotMatch(joined1, /Issued Date:/);
+  assert.doesNotMatch(joined1, /Sunrise Heights/);
+  assert.doesNotMatch(joined1, /Aarav Sharma/);
+  assert.doesNotMatch(joined1, /PNG Gas/);
+  assert.doesNotMatch(joined1, /\bWater\b/);
+  assert.doesNotMatch(joined1, /Carry-Forward Balance/);
+  assert.doesNotMatch(joined1, /Payment Mode:/);
+  assert.doesNotMatch(joined1, /Account Status:/);
+  assert.doesNotMatch(joined1, /PAYABLE NOW/);
+  assert.doesNotMatch(joined1, /Amount Paid:/);
+  assert.doesNotMatch(joined1, /owner@okaxis/);
+  assert.doesNotMatch(joined1, /9876543210/);
+  assert.doesNotMatch(joined1, /Pay before 5th/);
+  assert.doesNotMatch(joined1, /late fee/);
+
+  // Case 2: Unchecking 'additional' excludes Parking Maintenance
+  const { ctx: ctx2, drawnTexts: drawnTexts2 } = loadLayoutContext();
+  const selectedMap2 = {
+    ...selectedMap1,
+    tenant: true,
+    additional: false,
+    notes: true,
+  };
+  const res2 = await ctx2.renderSelectedReceiptImageFile(bill, selectedMap2, "");
+  assert.deepEqual(res2.includedKeys, ["tenant", "baseRent", "electricity", "grandTotal", "notes"]);
+  const joined2 = drawnTexts2.join("\n");
+  assert.match(joined2, /Aarav Sharma/);
+  assert.match(joined2, /Pay before 5th/);
+  assert.doesNotMatch(joined2, /Parking Maintenance/);
+});
+
+test("renderReceiptModal hides unchecked items in live DOM preview while WhatsApp selector is open", () => {
+  const bill = {
+    id: "bill_modal_filter_01",
+    propertyName: "Sunrise Heights",
+    flatName: "Flat 302",
+    renterName: "Aarav Sharma",
+    billingMonth: "April 2026",
+    billingMonthKey: "2026-04",
+    billingDate: "2026-04-05",
+    paymentMode: "UPI",
+    baseRent: 14500,
+    electricity: { prevReading: 1200, currentReading: 1280, units: 80, ratePerUnit: 8, additionalCharge: 0, charge: 640 },
+    pngGas: { prevReading: 40, currentReading: 45, units: 5, ratePerUnit: 50, additionalCharge: 0, charge: 250 },
+    water: { prevReading: 10, currentReading: 12, units: 2, ratePerUnit: 100, additionalCharge: 0, charge: 200 },
+    customChargeName: "Parking Maintenance",
+    netAdditional: 500,
+    carryForwardType: "due",
+    carryForwardAmount: 1000,
+    grandTotalBilled: 17090,
+    totalAmountPaid: 15000,
+    closingBalance: 2090,
+    notes: "Pay before 5th of every month.",
+    upiId: "owner@okaxis",
+    upiDisplayName: "Sunrise Owner",
+    ownerPhone: "9876543210",
+  };
+
+  const { ctx } = loadLayoutContext({
+    receiptBill: bill,
+    receiptWhatsAppMenuOpen: true,
+    receiptWhatsAppSelected: {
+      header: false,
+      billingDate: false,
+      propertyFlat: false,
+      tenant: true,
+      baseRent: true,
+      electricity: true,
+      pngGas: false,
+      water: false,
+      additional: false,
+      carryForward: false,
+      grandTotal: true,
+      amountPaid: false,
+      closingBalance: false,
+      upiDetails: false,
+      ownerPhone: false,
+      notes: false,
+    },
+  });
+
+  const html = ctx.renderReceiptModal();
+  assert.match(html, /class="kh-receipt-sheet kh-wa-hide-notes/);
+  assert.match(html, /data-testid="receipt-masthead" style="display:none;"/);
+  assert.match(html, /<div class="kh-rv-ribbon-stage" style="display:none;">/);
+  assert.match(html, /<div class="kh-rv-charge-row" style="display:none;">[\s\S]{0,400}PNG Gas/);
+  assert.match(html, /<div class="kh-rv-charge-row" style="display:none;">[\s\S]{0,400}Parking Maintenance/);
+  assert.match(html, /<div class="kh-rv-charge-row">[\s\S]{0,400}Base Monthly Rent/);
+  assert.match(html, /<div class="kh-rv-summary-cell">[\s\S]{0,400}Aarav Sharma/);
+  assert.match(html, /<div class="kh-receipt-right-col kh-rv-right-col" style="display:none;">/);
+});
+
+
 
 
