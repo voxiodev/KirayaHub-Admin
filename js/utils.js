@@ -4455,11 +4455,12 @@ function isEmailTaken(accounts, candidate, excludeId, excludeUsername) {
 function validateCreateUserInput(input) {
   const errors = {};
   const trimmedName = String(input.name || "").trim();
-  const trimmedUsername = String(input.username || "").trim().toLowerCase();
+  const trimmedEmail = String(input.email ?? input.username ?? "").trim().toLowerCase();
   if (trimmedName.length < 2) errors.name = "Full name must be at least 2 characters.";
-  if (trimmedUsername.length < 3 || !USERNAME_PATTERN.test(trimmedUsername)) {
-    errors.username =
-      "Username must be at least 3 characters (letters, numbers, dots, underscores, or hyphens).";
+  if (!trimmedEmail) {
+    errors.email = "Email ID is required. Please enter a valid Email ID.";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
+    errors.email = "Please enter a valid Email ID.";
   }
   if (String(input.password || "").length < 6) {
     errors.password = "Password must be at least 6 characters.";

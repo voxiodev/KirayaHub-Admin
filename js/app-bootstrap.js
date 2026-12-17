@@ -4322,7 +4322,7 @@ const normalizedUniqueId = isRenterRole
 ? normalizeUniqueIdForAccount(rawUniqueIdInput)
 : "";
 const name = (document.getElementById("kh-cu-name")?.value || "").trim();
-const username = (document.getElementById("kh-cu-user")?.value || "").trim().toLowerCase();
+const emailId = (document.getElementById("kh-cu-user")?.value || "").trim().toLowerCase();
 const password = (document.getElementById("kh-cu-pass")?.value || "").trim();
 const propVal = (document.getElementById("kh-cu-prop")?.value || "").trim();
 const flatVal = (document.getElementById("kh-cu-flat")?.value || "").trim();
@@ -4400,14 +4400,14 @@ setCreateUserErr(DUPLICATE_USER_ID_MESSAGE);
 showToast(DUPLICATE_USER_ID_MESSAGE);
 return;
 }
-const check = validateCreateUserInput({ name, username, password, role });
+const check = validateCreateUserInput({ name, email: emailId, password, role });
 if (!check.valid) {
 setCreateUserErr(Object.values(check.errors)[0]);
 return;
 }
-if (isUsernameTaken(fullActivePool, username) || isDuplicateUserIdInFirebase(fullActivePool, username)) {
-setCreateUserErr("This username is already taken. Please choose a different username.");
-showToast("This username is already taken.");
+if (isEmailTaken(fullActivePool, emailId) || isUsernameTaken(fullActivePool, emailId) || isDuplicateUserIdInFirebase(fullActivePool, emailId)) {
+setCreateUserErr("This Email ID is already registered. Please enter a different Email ID.");
+showToast("This Email ID is already registered.");
 return;
 }
 state.createUserError = null;
@@ -4422,11 +4422,11 @@ const assignedFlatResolved = isRenterRole ? (flatVal || matched?.flatName || "")
 const draftPayload = {
 userId: rawUserId,
 name: name || matched?.name || "",
-username,
+username: emailId,
 password,
 role,
 isBlocked: false,
-email: matched?.email || "",
+email: emailId || matched?.email || "",
 mobile: matched?.mobile || "",
 aadhaar: matched?.aadhaar || "",
 uniqueId: isRenterRole ? normalizedUniqueId : "",

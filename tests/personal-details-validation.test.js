@@ -537,3 +537,73 @@ test("Register User cards display only Email ID without @username", () => {
   assert.doesNotMatch(html, /@owner|@noemail\.admin/);
   assert.match(html, />owner@example\.com<\/div>/);
 });
+
+test("Create User form renders Email ID * (#kh-cu-user) instead of Username * and validates Email ID on submit", () => {
+  const profileCode = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
+  const utilsCode = fs.readFileSync(path.join(__dirname, "..", "js", "utils.js"), "utf8");
+  const configCode = fs.readFileSync(path.join(__dirname, "..", "js", "config.js"), "utf8");
+  const bootstrapCode = fs.readFileSync(path.join(__dirname, "..", "js", "app-bootstrap.js"), "utf8");
+
+  const loc = { pathname: "/profile.html", search: "" };
+  const ctx = vm.createContext({
+    window: { location: loc },
+    location: loc,
+    document: { getElementById: () => null },
+    state: {
+      users: [],
+      createUserRole: "admin",
+      createUserError: null,
+      workspace: { properties: [], flats: [] },
+    },
+    esc: (v) => String(v ?? ""),
+    iconHtml: (name) => `<svg data-icon="${name}"></svg>`,
+    sortPropertiesByName: () => [],
+    isRenterCreateUserRole: (r) => String(r || "").toLowerCase() === "renter",
+    generateNextUserId: () => "ADM-1001",
+    ROLE_PREFIX_MAP: { admin: "ADM", renter: "RNT", manager: "MGR", viewer: "VWR" },
+    VALID_ROLES: new Set(["admin", "renter", "manager", "viewer"]),
+    getWorkspaceProps: () => [],
+    getWorkspaceFlats: () => [],
+    SITE4_PERMISSION_MODULES: [],
+    console,
+  });
+  vm.runInContext(configCode, ctx);
+  vm.runInContext(utilsCode, ctx);
+  vm.runInContext(profileCode, ctx);
+
+  const html = ctx.renderSettingsTabContent("createUser", { fromProfile: true });
+  assert.match(html, /<label[^>]*for="kh-cu-user"[^>]*>Email ID \*<\/label>/);
+  assert.match(html, /<input id="kh-cu-user"[^>]*type="email"/);
+  assert.doesNotMatch(html, />Username \*</);
+
+  const badEmail = ctx.validateCreateUserInput({
+    name: "Amit Verma",
+    email: "amit.301",
+    password: "password123",
+    role: "admin",
+  });
+  assert.equal(badEmail.valid, false);
+  assert.match(badEmail.errors.email, /valid Email ID/i);
+
+  const emptyEmail = ctx.validateCreateUserInput({
+    name: "Amit Verma",
+    email: "",
+    password: "password123",
+    role: "admin",
+  });
+  assert.equal(emptyEmail.valid, false);
+  assert.match(emptyEmail.errors.email, /Email ID is required/i);
+
+  const validEmail = ctx.validateCreateUserInput({
+    name: "Amit Verma",
+    email: "Amit.301@Gmail.com",
+    password: "password123",
+    role: "admin",
+  });
+  assert.equal(validEmail.valid, true);
+
+  assert.match(bootstrapCode, /const emailId = \(document\.getElementById\("kh-cu-user"\)\?\.value \|\| ""\)\.trim\(\)\.toLowerCase\(\);/);
+  assert.match(bootstrapCode, /isEmailTaken\(fullActivePool, emailId\)/);
+  assert.match(bootstrapCode, /email:\s*emailId \|\| matched\?\.email \|\| ""/);
+});
+
