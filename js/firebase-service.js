@@ -190,7 +190,7 @@ function withFastFirestoreTimeout(promise, ms = 6000) {
   return Promise.race([
     Promise.resolve(promise),
     new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Firestore request timed out")), effectiveMs);
+      timer = setTimeout(() => reject(new Error("Request timed out. Please try again.")), effectiveMs);
     }),
   ]).finally(() => {
     if (timer) clearTimeout(timer);
@@ -387,6 +387,8 @@ function mapDocToManagedUser(id, data) {
       ? data.email.trim()
       : typeof data.Email === "string" && data.Email.trim()
       ? data.Email.trim()
+      : typeof data.emailAddress === "string" && data.emailAddress.trim()
+      ? data.emailAddress.trim()
       : "";
   const rawUsername =
     (typeof data.username === "string" && data.username.trim()) ||
@@ -2564,7 +2566,7 @@ async function sendPasswordRecoveryAppsScriptEmail(payload, deps = {}) {
     deps.appsScriptUrl !== undefined ? deps.appsScriptUrl : FORGOT_PASSWORD_APPS_SCRIPT_URL
   ).trim();
   if (!fetchFn || !endpoint) {
-    throw new Error("Apps Script endpoint unavailable");
+    throw new Error("Service temporarily unavailable. Please try again.");
   }
   await fetchFn(endpoint, {
     method: "POST",

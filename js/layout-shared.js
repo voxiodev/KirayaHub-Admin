@@ -1195,6 +1195,8 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
   const showNotesLine = allowKey("notes") && (!isFiltered || Boolean(String(b.notes || "").trim()));
   const showUpiQr = showUpiQrBox && hasUpi;
   const qrImg = showUpiQr && qrDataUrl ? await loadImageFromDataUrl(qrDataUrl) : null;
+  const profileQrDataUrl = opts && typeof opts.profileQrUrl === "string" ? opts.profileQrUrl : "";
+  const profileQrImg = profileQrDataUrl ? await loadImageFromDataUrl(profileQrDataUrl) : null;
   const issuedDate = b.billingDate
     ? formatDisplayDateDDMMYYYY(b.billingDate)
     : b.createdAtMs
@@ -1347,7 +1349,7 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
   const rightContentH = showRightCol ? Math.max(180, 32 + rightBodyH + rightMetaH + rightBottomH) : 0;
 
   const TICKET_H = showTicketSection ? Math.max(leftContentH, rightContentH) : 0;
-  const FOOTER_H = showNotesLine ? 62 : 34;
+  const FOOTER_H = 88;
   let H = 0;
   if (showHeaderSection) H += HEADER_H;
   if (showSummarySection) H += (H > 0 ? 16 : OUTER_PAD) + SUMMARY_H;
@@ -1450,9 +1452,15 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
     }
 
     if (showPropertyFlat) {
+      const uidText = typeof resolveReceiptUniqueId === "function" ? resolveReceiptUniqueId(b) : String(b.uniqueId || b.renterId || "").trim();
+      const uidValStr = uidText || "—";
+      ctx.font = "700 12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      const uidValW = ctx.measureText(uidValStr).width;
+      ctx.fillStyle = "#ff4d4d";
+      ctx.fillText(uidValStr, W - OUTER_PAD, rightHeaderY);
       ctx.fillStyle = "#99f6e4";
       ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-      ctx.fillText("Unit:", W - OUTER_PAD, rightHeaderY);
+      ctx.fillText("Unique ID: ", W - OUTER_PAD - uidValW, rightHeaderY);
 
       ctx.fillStyle = "#ffffff";
       ctx.font = "800 14.5px system-ui, -apple-system, sans-serif";
@@ -2008,24 +2016,77 @@ async function renderVisualReceiptCanvas(rawBill, qrDataUrl = "", opts = {}) {
     y += TICKET_H;
   }
 
-  // 5. Bottom Note + Disclaimer
-  const footY = y + (y > 0 ? 28 : 22);
-  ctx.textAlign = "center";
+  // 5. Bottom Note + Disclaimer (left) + Small "See your profile" QR (right)
+  const footTopY = y + (y > 0 ? 12 : 10);
+  const profileQrBoxSize = 56;
+  const profileQrCenterX = W - OUTER_PAD - 44;
+  const profileQrBoxX = profileQrCenterX - profileQrBoxSize / 2;
+  const profileQrBoxY = footTopY;
+  const leftFootX = OUTER_PAD + 4;
+  const leftFootMaxW = profileQrBoxX - leftFootX - 18;
+
+  ctx.textAlign = "left";
+  ctx.font = "500 10.5px system-ui, -apple-system, sans-serif";
+  const discLines = wrapCanvasLines(
+    ctx,
+    "Disclaimer: This receipt is for personal use only and is not valid for government or official purposes.",
+    leftFootMaxW
+  ).slice(0, 2);
+
+  let noteLines = [];
   if (showNotesLine) {
     const noteStr = String(b.notes || "").trim()
       ? `Note: ${String(b.notes).trim()}`
       : "Note: Payment is required on time to avoid any late fee.";
+    ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
+    noteLines = wrapCanvasLines(ctx, noteStr.slice(0, 140), leftFootMaxW).slice(0, 2);
+  }
+
+  const totalTextBlockH = noteLines.length * 16 + discLines.length * 14 + (noteLines.length > 0 ? 4 : 0);
+  let textCurY = footTopY + Math.max(14, Math.round((FOOTER_H - 16 - totalTextBlockH) / 2)) + 10;
+
+  if (noteLines.length > 0) {
     ctx.fillStyle = "#b91c1c";
     ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
-    ctx.fillText(noteStr.slice(0, 108), W / 2, footY);
+    noteLines.forEach((line) => {
+      ctx.fillText(line, leftFootX, textCurY);
+      textCurY += 16;
+    });
+    textCurY += 4;
   }
+
   ctx.fillStyle = "#64748b";
-  ctx.font = "500 11px system-ui, -apple-system, sans-serif";
-  ctx.fillText(
-    "Disclaimer: This receipt is for personal use only and is not valid for government or official purposes.",
-    W / 2,
-    showNotesLine ? footY + 18 : footY
-  );
+  ctx.font = "500 10.5px system-ui, -apple-system, sans-serif";
+  discLines.forEach((line) => {
+    ctx.fillText(line, leftFootX, textCurY);
+    textCurY += 14;
+  });
+
+  // Right-side "See your profile" small QR card
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(profileQrBoxX, profileQrBoxY, profileQrBoxSize, profileQrBoxSize, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  if (profileQrImg) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(profileQrImg, profileQrBoxX + 4, profileQrBoxY + 4, profileQrBoxSize - 8, profileQrBoxSize - 8);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = "#64748b";
+    ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("QR", profileQrCenterX, profileQrBoxY + profileQrBoxSize / 2 + 3);
+  }
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "800 10px system-ui, -apple-system, sans-serif";
+  ctx.fillText("See your profile", profileQrCenterX, profileQrBoxY + profileQrBoxSize + 13);
   ctx.textAlign = "left";
 
   return canvas;
@@ -2042,7 +2103,8 @@ async function renderSelectedReceiptImageFile(b, selectedMap, qrDataUrl) {
     !selectedKeys || selectedKeys.has("upiQr")
       ? (await ensureReceiptQrDataUrl(b)) || qrDataUrl || ""
       : "";
-  const canvas = await renderVisualReceiptCanvas(b, resolvedQr, { selectedKeys });
+  const profileQrUrl = await ensureProfilePortalQrDataUrl();
+  const canvas = await renderVisualReceiptCanvas(b, resolvedQr, { selectedKeys, profileQrUrl });
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("Failed to generate receipt image.");
@@ -2188,7 +2250,10 @@ function renderReceiptModal() {
               </div>
               <div class="kh-rv-header-sub text-xs font-semibold" data-testid="receipt-date"${waHideStyle("billingDate")}>Issued Date: ${esc(issuedDateStr)}</div>
               <div class="pt-0.5"${waHideStyle("propertyFlat")}>
-                <div class="kh-rv-header-sub text-[11px] font-medium opacity-90">Unit:</div>
+                <div class="kh-rv-header-sub text-[11px] font-medium opacity-90" data-testid="receipt-unique-id">${(() => {
+                  const uidText = typeof resolveReceiptUniqueId === "function" ? resolveReceiptUniqueId(bill) : String(bill.uniqueId || bill.renterId || "").trim();
+                  return uidText ? `Unique ID: <span class="kh-rv-unique-id-val font-mono font-bold text-red-500">${esc(uidText)}</span>` : "Unique ID: —";
+                })()}</div>
                 <div class="kh-rv-header-unit text-sm font-extrabold leading-tight">${esc(bill.propertyName)} - ${esc(bill.flatName)}</div>
               </div>
             </div>
@@ -2429,6 +2494,16 @@ function renderReceiptModal() {
             <div class="kh-rv-note-bar">
               <div>${bill.notes ? `Note: ${esc(bill.notes)}` : "Note: Payment is required on time to avoid any late fee."}</div>
               <div>Disclaimer: This receipt is for personal use only and is not valid for government or official purposes.</div>
+              <div class="kh-rv-profile-qr-wrap" data-testid="receipt-profile-qr-box">
+                <div id="kh-receipt-profile-qr-box" class="kh-rv-profile-qr-frame" title="Scan to open ${esc(typeof RENTER_PROFILE_PORTAL_URL !== "undefined" ? RENTER_PROFILE_PORTAL_URL : "https://voxiodev.github.io/KirayaHub-Renter/")}">
+                  ${
+                    state.receiptProfileQrUrl
+                      ? `<img src="${state.receiptProfileQrUrl}" alt="See your profile QR code" class="h-12 w-12 object-contain block" style="image-rendering:pixelated;" data-testid="receipt-profile-qr-img" />`
+                      : `<div class="h-12 w-12 flex items-center justify-center text-[9px] font-bold text-slate-400">QR</div>`
+                  }
+                </div>
+                <span class="kh-rv-profile-qr-label">See your profile</span>
+              </div>
             </div>
           </div>
         </div>
@@ -2504,10 +2579,32 @@ async function openReceiptModal(rawBill) {
     (p) => p.id === rawBill?.propertyId || String(p.name || "").trim() === String(rawBill?.propertyName || "").trim()
   );
   const flat = (state.workspace.flats || []).find((f) => f.id === rawBill?.flatId);
+  const rawUid = typeof resolveReceiptUniqueId === "function" ? resolveReceiptUniqueId(rawBill) : String(rawBill?.uniqueId || rawBill?.renterId || "").trim();
+  const billRenterLower = String(rawBill?.renterName || "").trim().toLowerCase();
+  const flatMatchesTenant =
+    !rawUid &&
+    flat &&
+    (!billRenterLower || String(flat.renterName || "").trim().toLowerCase() === billRenterLower);
+  const histMatch =
+    !rawUid && !flatMatchesTenant
+      ? (state.workspace.renterHistory || []).find(
+          (h) =>
+            h &&
+            h.flatId === rawBill?.flatId &&
+            String(h.renterName || "").trim().toLowerCase() === billRenterLower &&
+            (typeof resolveReceiptUniqueId === "function" ? resolveReceiptUniqueId(h) : String(h.uniqueId || h.renterId || "").trim())
+        )
+      : null;
+  const resolvedUid =
+    rawUid ||
+    (flatMatchesTenant && typeof resolveReceiptUniqueId === "function" ? resolveReceiptUniqueId(flat) : "") ||
+    (histMatch && typeof resolveReceiptUniqueId === "function" ? resolveReceiptUniqueId(histMatch) : "");
   const enrichedRaw = {
     ...rawBill,
     propertyName: rawBill?.propertyName || prop?.name || "",
     flatName: rawBill?.flatName || flat?.flatName || "",
+    uniqueId: resolvedUid,
+    renterId: rawUid || resolvedUid || rawBill?.renterId || "",
     upiId: prop?.upiId || rawBill?.upiId || "",
     upiDisplayName: prop?.upiDisplayName || rawBill?.upiDisplayName || prop?.name || "",
     ownerPhone: prop?.ownerPhone || rawBill?.ownerPhone || "",
@@ -2519,13 +2616,49 @@ async function openReceiptModal(rawBill) {
   state.receiptWhatsAppMenuOpen = false;
   state.receiptWhatsAppSelected = {};
   renderApp();
-  const url = await ensureReceiptQrDataUrl(bill);
+  const [url, profileUrl] = await Promise.all([
+    ensureReceiptQrDataUrl(bill),
+    ensureProfilePortalQrDataUrl(),
+  ]);
   if (url && state.receiptBill && state.receiptBill.id === bill.id) {
     state.receiptQrUrl = url;
     const box = document.getElementById("kh-receipt-qr-box");
     if (box) {
       box.innerHTML = `<img src="${url}" alt="UPI QR Code" class="h-40 w-40 object-contain block" style="image-rendering:pixelated;" data-testid="receipt-qr-img" />`;
     }
+  }
+  if (profileUrl && state.receiptBill && state.receiptBill.id === bill.id) {
+    state.receiptProfileQrUrl = profileUrl;
+    const pBox = document.getElementById("kh-receipt-profile-qr-box");
+    if (pBox) {
+      pBox.innerHTML = `<img src="${profileUrl}" alt="See your profile QR code" class="h-12 w-12 object-contain block" style="image-rendering:pixelated;" data-testid="receipt-profile-qr-img" />`;
+    }
+  }
+}
+
+async function ensureProfilePortalQrDataUrl() {
+  if (state.receiptProfileQrUrl) return state.receiptProfileQrUrl;
+  const targetUrl =
+    typeof RENTER_PROFILE_PORTAL_URL !== "undefined" && RENTER_PROFILE_PORTAL_URL
+      ? RENTER_PROFILE_PORTAL_URL
+      : "https://voxiodev.github.io/KirayaHub-Renter/";
+  const qrLib = typeof QRCode !== "undefined" && QRCode && typeof QRCode.toDataURL === "function"
+    ? QRCode
+    : typeof window !== "undefined"
+    ? window.QRCode
+    : null;
+  if (!qrLib || typeof qrLib.toDataURL !== "function") return "";
+  try {
+    const url = await qrLib.toDataURL(targetUrl, {
+      width: 160,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#0f172a", light: "#ffffff" },
+    });
+    if (url) state.receiptProfileQrUrl = url;
+    return url || "";
+  } catch {
+    return "";
   }
 }
 
@@ -2586,8 +2719,8 @@ function downloadReceiptHtmlFile(rawBill, qrUrl = "") {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-async function renderReceiptPdfCanvas(rawBill, qrUrl = "") {
-  return await renderVisualReceiptCanvas(rawBill, qrUrl);
+async function renderReceiptPdfCanvas(rawBill, qrUrl = "", opts = {}) {
+  return await renderVisualReceiptCanvas(rawBill, qrUrl, opts);
 }
 
 async function downloadReceiptPdfFile(rawBill, qrUrl = "") {
@@ -2596,8 +2729,11 @@ async function downloadReceiptPdfFile(rawBill, qrUrl = "") {
     return { ok: false };
   }
   const b = getImmutableReceiptData(rawBill);
-  const resolvedQr = (await ensureReceiptQrDataUrl(b)) || qrUrl || "";
-  const canvas = await renderReceiptPdfCanvas(b, resolvedQr);
+  const [resolvedQr, profileQrUrl] = await Promise.all([
+    ensureReceiptQrDataUrl(b),
+    ensureProfilePortalQrDataUrl(),
+  ]);
+  const canvas = await renderReceiptPdfCanvas(b, resolvedQr || qrUrl || "", { profileQrUrl });
   const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.96);
   const jpegBytes = decodeBase64ToUint8Array(jpegDataUrl);
   const pdfBytes = buildSinglePagePdfFromJpeg(jpegBytes, canvas.width, canvas.height);
@@ -2830,7 +2966,7 @@ function renderPhotoZoomModal() {
         ${
           hasAnyDelete && z.confirmDeletePhotoOnly
             ? `<div data-testid="utr-proof-delete-confirm-bar" class="rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${isDark ? "border-rose-500/40 bg-rose-950/60" : "border-rose-200 bg-rose-50"}">
-                <span class="text-xs font-semibold ${isDark ? "text-rose-200" : "text-rose-900"}">Permanently delete this image from Google Drive &amp; clear its link without deleting the record?</span>
+                <span class="text-xs font-semibold ${isDark ? "text-rose-200" : "text-rose-900"}">Permanently delete this image &amp; clear its link without deleting the record?</span>
                 <div class="flex items-center gap-2 shrink-0">
                   <button type="button" ${z.deletingPhotoOnly ? "disabled" : ""} data-action="zoom-delete-utr-photo-cancel" data-testid="utr-proof-delete-cancel-btn" class="h-8 px-3 rounded-lg border text-xs font-bold cursor-pointer ${isDark ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-white border-slate-300 text-slate-700"}">Cancel</button>
                   <button type="button" ${z.deletingPhotoOnly ? "disabled" : ""} data-action="${hasTicketDeleteOnly ? "zoom-delete-ticket-photo-confirm" : "zoom-delete-utr-photo-confirm"}" data-testid="utr-proof-delete-confirm-btn" class="h-8 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 kh-ap-solid-text text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">${iconHtml(z.deletingPhotoOnly ? "loader-2" : "trash-2", `h-3.5 w-3.5 ${z.deletingPhotoOnly ? "animate-spin" : ""}`)}<span>${z.deletingPhotoOnly ? "Deleting..." : "Confirm Delete Photo"}</span></button>
@@ -2843,7 +2979,7 @@ function renderPhotoZoomModal() {
           <div data-zoom-img-fallback class="hidden flex flex-col items-center justify-center text-center px-6 py-8 text-slate-300 space-y-2">
             <div class="h-12 w-12 rounded-2xl bg-slate-800 flex items-center justify-center text-teal-400">${iconHtml("image", "h-6 w-6")}</div>
             <p class="text-sm font-bold text-white">Preview Unavailable</p>
-            <p class="text-xs text-slate-400 max-w-xs">This image could not be previewed directly. Click Download above to save or open it from Google Drive.</p>
+            <p class="text-xs text-slate-400 max-w-xs">This image could not be previewed directly. Click Download above to save or open it.</p>
           </div>
           ${z.watermark ? `<div data-testid="photo-zoom-watermark" class="pointer-events-none absolute bottom-3 left-3 right-3 text-center"><span class="inline-block rounded-lg bg-slate-950/80 border border-white/15 px-3 py-1 text-[11px] font-mono font-bold text-white shadow">${esc(z.watermark)}</span></div>` : ""}
           <span class="pointer-events-none absolute top-2.5 right-3 rounded-md bg-slate-900/75 px-2 py-0.5 text-[10px] font-semibold text-slate-300">Drag to pan • +/- to zoom</span>
@@ -3103,7 +3239,7 @@ function renderTicketResolveModal() {
             </div>
           </div>
           <div class="rounded-xl border px-3 py-2 text-[11px] font-semibold ${isDark ? "border-emerald-500/30 bg-emerald-950/40 text-emerald-200" : "border-emerald-200 bg-emerald-50 text-emerald-900"}">
-            If <strong>Owner</strong> pays, the repair cost is automatically logged in Firebase Expenses and reflected in the top header <strong>Loss</strong> counter in real time.
+            If <strong>Owner</strong> pays, the repair cost is automatically logged in Expenses and reflected in the top header <strong>Loss</strong> counter in real time.
           </div>
           <div class="flex items-center justify-end gap-2 pt-2 border-t ${isDark ? "border-slate-800" : "border-slate-100"}">
             <button type="button" data-action="close-ticket-resolve-modal" class="h-9 px-4 rounded-xl border text-xs font-bold cursor-pointer ${isDark ? "border-slate-700 bg-slate-800 text-slate-200" : "border-slate-300 bg-white text-slate-700"}">Cancel</button>
@@ -3140,7 +3276,7 @@ function renderInitialBootSkeleton(page, isDark) {
           </span>
           <div>
             <div class="text-sm font-extrabold ${isDark ? "text-white" : "text-slate-900"}">${pageTitle}</div>
-            <div class="text-[11px] font-medium ${isDark ? "text-slate-400" : "text-slate-500"}">Syncing live workspace from Firebase &amp; Google Sheets...</div>
+            <div class="text-[11px] font-medium ${isDark ? "text-slate-400" : "text-slate-500"}">Syncing live workspace data...</div>
           </div>
         </div>
         <span class="rounded-full bg-blue-500/15 border border-blue-500/30 px-2.5 py-1 text-[10px] font-bold text-blue-400">First Sync</span>

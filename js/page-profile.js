@@ -20,7 +20,6 @@ const PROFILE_MENU_COLUMNS = [
     heading: "ACCOUNT & SECURITY",
     items: [
       { key: "personalDetails", label: "Change Personal Details", icon: "user-cog", iconClass: "text-sky-400", bgClass: "bg-sky-500/15" },
-      { key: "changeUsername", label: "Change Username", icon: "at-sign", iconClass: "text-violet-400", bgClass: "bg-violet-500/15" },
       { key: "changePassword", label: "Change Password", icon: "key-round", iconClass: "text-amber-400", bgClass: "bg-amber-500/15" },
       { key: "changeTheme", label: "Change Theme", icon: "palette", iconClass: "text-cyan-400", bgClass: "bg-cyan-500/15" },
     ],
@@ -44,7 +43,6 @@ const PROFILE_SUBPAGE_TITLES = {
   deleteCenter: "Delete Center",
   appDownload: "App Download",
   personalDetails: "Change Personal Details",
-  changeUsername: "Change Username",
   changePassword: "Change Password",
   changeTheme: "Change Theme",
   addProperty: "Add Property",
@@ -83,7 +81,7 @@ function buildProfileIdentitySummary(session, adminAccount) {
     email,
     mobile,
     initials,
-    detailsPrefix: `@${username}`,
+    detailsPrefix: email || userId,
     statusText: "Verified Active",
   };
 }
@@ -480,7 +478,7 @@ function handleAddRenterAadhaarInput(rawAadhaar) {
   if (digits.length === 12) {
     if (!state.addRenterAadhaarMatched && state.uniqueIdStatus === "idle") {
       state.uniqueIdStatus = "checking";
-      state.uniqueIdFeedback = "Checking Aadhaar in Google Sheet for existing renter...";
+      state.uniqueIdFeedback = "Checking Aadhaar for existing renter...";
       updateUniqueIdUI();
     }
     lookupRenterByAadhaarInSheets(digits)
@@ -550,7 +548,7 @@ function triggerUniqueIdCheck(rawVal) {
     return;
   }
   state.uniqueIdStatus = "checking";
-  state.uniqueIdFeedback = "Checking Unique ID in Google Sheet...";
+  state.uniqueIdFeedback = "Checking Unique ID availability...";
   updateUniqueIdUI();
   state.uniqueIdTimer = setTimeout(async () => {
     const res = await checkUniqueIdAvailability(cleaned);
@@ -743,7 +741,7 @@ function renderSettingsTabContent(tab, opts = {}) {
     const suggestedId = generateNextUserId(users, cuRole);
     return `
       <form id="kh-create-user-form" class="space-y-4 max-w-2xl mx-auto" novalidate>
-        <div class="flex items-center justify-between gap-2"><h3 class="text-base font-bold text-white">Create User ID (Firebase Firestore)</h3><span class="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-200">Firebase Module</span></div>
+        <div class="flex items-center justify-between gap-2"><h3 class="text-base font-bold text-white">Create User ID</h3><span class="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-200">Account Module</span></div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
           <div class="sm:col-span-2">
             <label for="kh-cu-userid" class="block text-xs text-slate-300 mb-1">Auto-Generated User ID * <span id="kh-cu-prefix-hint" class="font-mono text-sky-300">(${esc(ROLE_PREFIX_MAP[cuRole] || "RNT")}-####)</span></label>
@@ -757,7 +755,7 @@ function renderSettingsTabContent(tab, opts = {}) {
           <div><label class="block text-xs text-slate-300 mb-1">Assign Role *</label><select id="kh-cu-role" data-testid="create-user-role-select" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white outline-none focus:border-[#007BFF]"><option value="admin"${cuRole === "admin" ? " selected" : ""}>Admin</option><option value="renter"${cuRole === "renter" ? " selected" : ""}>Renter</option><option value="viewer"${cuRole === "viewer" ? " selected" : ""}>Viewer</option><option value="manager"${cuRole === "manager" ? " selected" : ""}>Manager</option></select></div>
           <div id="kh-cu-perm-hint" data-testid="create-user-perm-hint" class="sm:col-span-2 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-200 flex items-center gap-2 ${isRolePermRole ? "" : "hidden"}">
             ${iconHtml("shield-check", "h-4 w-4 shrink-0 text-sky-300")}
-            <span>Clicking <strong>Create User ID in Firebase</strong> will open the <strong>Select Access Permissions</strong> popup so you can choose exact modules for this ${cuRole === "manager" ? "Manager" : "Viewer"} (Site 4).</span>
+            <span>Clicking <strong>Create User ID</strong> will open the <strong>Select Access Permissions</strong> popup so you can choose exact modules for this ${cuRole === "manager" ? "Manager" : "Viewer"} (Site 4).</span>
           </div>
           <div id="kh-cu-uniqueid-field" class="${showCuRenterFields ? "" : "hidden"}"><label for="kh-cu-uniqueid" class="block text-xs text-slate-300 mb-1">Unique ID *</label><input id="kh-cu-uniqueid" data-testid="create-user-uniqueid-input" type="text" autocomplete="off" placeholder="Enter Unique ID (e.g. KH-101)" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white outline-none focus:border-[#007BFF]" /><div id="kh-cu-uniqueid-status" data-testid="create-user-uniqueid-status" class="mt-1 text-[11px] leading-snug"></div></div>
           <div id="kh-cu-scope-fields" class="grid grid-cols-2 gap-2${showCuRenterFields ? "" : " hidden"}">
@@ -770,9 +768,9 @@ function renderSettingsTabContent(tab, opts = {}) {
           fromProfile
             ? `<div class="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
                 <button type="button" data-profile-back="true" data-testid="profile-subpage-cancel-btn" class="kh-profile-cancel-btn h-11 sm:h-10 px-4 rounded-xl text-sm font-semibold cursor-pointer">Cancel</button>
-                <button type="submit" data-testid="create-user-submit-btn" class="kh-profile-primary-btn h-11 sm:h-10 px-5 rounded-xl bg-[#007BFF] hover:bg-blue-600 font-bold text-sm text-white transition cursor-pointer">Create User ID in Firebase</button>
+                <button type="submit" data-testid="create-user-submit-btn" class="kh-profile-primary-btn h-11 sm:h-10 px-5 rounded-xl bg-[#007BFF] hover:bg-blue-600 font-bold text-sm text-white transition cursor-pointer">Create User ID</button>
               </div>`
-            : `<button type="submit" data-testid="create-user-submit-btn" class="w-full h-11 rounded-xl bg-[#007BFF] hover:bg-blue-500 font-bold text-sm text-white transition cursor-pointer">Create User ID in Firebase</button>`
+            : `<button type="submit" data-testid="create-user-submit-btn" class="w-full h-11 rounded-xl bg-[#007BFF] hover:bg-blue-500 font-bold text-sm text-white transition cursor-pointer">Create User ID</button>`
         }
       </form>`;
   }
@@ -810,7 +808,7 @@ function renderSettingsTabContent(tab, opts = {}) {
                 return `
                   <div class="rounded-2xl border border-white/15 bg-slate-950/75 p-4 space-y-3" data-testid="user-card-${esc(u.id)}">
                     <div class="flex items-start justify-between gap-2">
-                      <div><div class="text-sm font-extrabold text-white flex flex-wrap items-center gap-1.5"><span>${esc(u.name)}</span>${u.userId ? `<span class="rounded-md bg-white/10 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200" data-testid="user-id-badge-${esc(u.id)}">${esc(u.userId)}</span>` : ""}${isSelfAccount ? `<span class="rounded-md bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">YOU</span>` : ""}</div><div class="text-xs font-mono text-sky-300">@${esc(u.username)} ${u.email ? `· ${esc(u.email)}` : ""}</div></div>
+                      <div><div class="text-sm font-extrabold text-white flex flex-wrap items-center gap-1.5"><span>${esc(u.name)}</span>${u.userId ? `<span class="rounded-md bg-white/10 border border-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200" data-testid="user-id-badge-${esc(u.id)}">${esc(u.userId)}</span>` : ""}${isSelfAccount ? `<span class="rounded-md bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">YOU</span>` : ""}</div><div class="text-xs font-mono text-sky-300">${u.email ? esc(u.email) : ""}</div></div>
                       <span class="rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${bCls}">${badge}</span>
                     </div>
                     <div class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] text-slate-300 flex flex-col gap-1">
@@ -838,7 +836,7 @@ function renderSettingsTabContent(tab, opts = {}) {
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="kh-delete-prop-card rounded-2xl border border-rose-500/40 bg-rose-950/30 p-5 space-y-4">
           <div class="flex items-center gap-2 text-rose-300 font-extrabold text-sm">${iconHtml("alert-triangle", "h-5 w-5")}<span>Option A: Delete Entire Property (Full Cascade)</span></div>
-          <p class="text-xs text-rose-100/80">Permanently deletes the Property, ALL linked Flats, ALL active &amp; past Renters, ALL Bills/Expenses, Unique IDs, Firebase docs, and Google Drive files.</p>
+          <p class="text-xs text-rose-100/80">Permanently deletes the Property, ALL linked Flats, ALL active &amp; past Renters, ALL Bills/Expenses, Unique IDs, account records, and uploaded files.</p>
           <select id="kh-del-prop-select" class="w-full h-10 rounded-xl border border-rose-400/40 bg-slate-950 px-3 text-sm text-white">
             <option value="">Select Property to Delete...</option>
             ${props.map((p) => `<option value="${esc(p.id)}" ${state.deletePropId === p.id ? "selected" : ""}>${esc(p.name)} (${flats.filter((f) => f.propertyId === p.id).length} Flats)</option>`).join("")}
@@ -847,7 +845,7 @@ function renderSettingsTabContent(tab, opts = {}) {
         </div>
         <div class="kh-delete-flat-card rounded-2xl border border-amber-500/40 bg-amber-950/25 p-5 space-y-4">
           <div class="flex items-center gap-2 text-amber-300 font-extrabold text-sm">${iconHtml("alert-triangle", "h-5 w-5")}<span>Option B: Delete Single Flat (Full Cascade)</span></div>
-          <p class="text-xs text-amber-100/80">Permanently deletes the Flat, ALL active &amp; past Renters who lived in it, their Unique IDs, Bills, Firebase docs, and Google Drive photos.</p>
+          <p class="text-xs text-amber-100/80">Permanently deletes the Flat, ALL active &amp; past Renters who lived in it, their Unique IDs, Bills, account records, and uploaded photos.</p>
           <select id="kh-del-flat-select" class="w-full h-10 rounded-xl border border-amber-400/40 bg-slate-950 px-3 text-sm text-white">
             <option value="">Select Flat to Delete...</option>
             ${flats.map((f) => { const p = props.find((pr) => pr.id === f.propertyId); return `<option value="${esc(f.id)}" ${state.deleteFlatId === f.id ? "selected" : ""}>${esc(p?.name || "")} — ${esc(f.flatName)} (${esc(f.renterName || "Vacant")})</option>`; }).join("")}
@@ -1020,19 +1018,6 @@ function renderInlineProfileSection() {
             </form>`
           : ""
       }`;
-  } else if (sub === "changeUsername") {
-    subBody = `
-      <form id="kh-prof-user-form" class="space-y-5" novalidate>
-        <div>
-          <label for="kh-prof-user-input" class="block text-xs font-semibold text-slate-300 mb-1.5">Login Username</label>
-          <input id="kh-prof-user-input" data-testid="profile-username-input" type="text" required value="${esc(info.username)}" placeholder="Enter new username" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 px-3.5 text-sm font-mono text-white outline-none focus:border-[#007BFF]" />
-        </div>
-        ${state.profileFormError ? `<p data-testid="profile-form-error" class="text-xs font-semibold text-rose-400">${esc(state.profileFormError)}</p>` : ""}
-        <div class="pt-4 border-t border-white/10 flex items-center justify-end gap-3">
-          <button type="button" data-profile-back="true" data-testid="profile-subpage-cancel-btn" class="kh-profile-cancel-btn h-11 sm:h-10 px-4 rounded-xl text-sm font-semibold cursor-pointer">Cancel</button>
-          <button type="submit" data-testid="profile-save-username-btn" class="kh-profile-primary-btn h-11 sm:h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-sm font-bold text-white cursor-pointer">Save Username</button>
-        </div>
-      </form>`;
   } else if (sub === "changePassword") {
     subBody = `
       <form id="kh-prof-pass-form" class="space-y-5" novalidate>
@@ -1208,10 +1193,6 @@ function renderEditUserModal() {
               <input id="kh-eu-name" data-testid="edit-user-name" type="text" value="${esc(eu.name || "")}" placeholder="Full Name" class="w-full h-10 rounded-xl border px-3 text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
             </div>
             <div>
-              <label for="kh-eu-username" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Username</label>
-              <input id="kh-eu-username" data-testid="edit-user-username" type="text" value="${esc(eu.username || "")}" placeholder="Username" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
-            </div>
-            <div>
               <label for="kh-eu-email" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Email</label>
               <input id="kh-eu-email" data-testid="edit-user-email" type="email" readonly aria-readonly="true" value="${esc(eu.email || "")}" placeholder="user@example.com" class="w-full h-10 rounded-xl border px-3 text-sm outline-none cursor-not-allowed ${isLight ? "border-slate-300 bg-slate-100 text-slate-600" : "border-white/20 bg-slate-950/70 text-slate-400"}" />
             </div>
@@ -1297,10 +1278,10 @@ function renderRolePermissionsModal() {
           }).join("")}
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2.5 border-t px-5 py-3.5 shrink-0 ${isLight ? "border-slate-200 bg-slate-50" : "border-white/15 bg-slate-950/80"}">
-          <span class="text-[11px] font-medium ${isLight ? "text-slate-500" : "text-slate-400"}">Saved to Firebase Firestore for Site 4 access control.</span>
+          <span class="text-[11px] font-medium ${isLight ? "text-slate-500" : "text-slate-400"}">Saved for Site 4 access control.</span>
           <div class="flex items-center gap-2 ml-auto">
             <button type="button" data-action="close-role-permissions-modal" data-testid="role-perm-cancel-btn" class="h-10 px-4 rounded-xl border text-xs font-bold cursor-pointer transition ${isLight ? "border-slate-300 bg-white hover:bg-slate-100 text-slate-700" : "border-white/20 bg-white/5 hover:bg-white/15 text-slate-200"}">Cancel</button>
-            <button type="button" data-action="confirm-role-permissions-create" data-testid="confirm-role-permissions-btn" class="h-10 px-5 rounded-xl bg-[#007BFF] hover:bg-blue-600 text-xs font-extrabold text-white shadow-md shadow-blue-600/25 cursor-pointer transition">Create ${isManager ? "Manager" : "Viewer"} in Firebase</button>
+            <button type="button" data-action="confirm-role-permissions-create" data-testid="confirm-role-permissions-btn" class="h-10 px-5 rounded-xl bg-[#007BFF] hover:bg-blue-600 text-xs font-extrabold text-white shadow-md shadow-blue-600/25 cursor-pointer transition">Create ${isManager ? "Manager" : "Viewer"}</button>
           </div>
         </div>
       </div>

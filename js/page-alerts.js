@@ -464,7 +464,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
                   <p class="mt-0.5 font-medium ${isGlobalActive ? "text-emerald-800" : "text-amber-800"}">
                     ${
                       isGlobalActive
-                        ? `Photo request is ACTIVE for ${esc(monthLabel)}. Showing strictly Registered &amp; Active Renters from Firebase (3-month automatic photo cleanup active).`
+                        ? `Photo request is ACTIVE for ${esc(monthLabel)}. Showing strictly Registered &amp; Active Renters (3-month automatic photo cleanup active).`
                         : `No active request for ${esc(monthLabel)}. Click Send Request to unlock Live Camera for Active Registered Renters.`
                     }
                   </p>
@@ -576,7 +576,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
                                               <button type="button" data-mv-download-url="${esc(slot.imageUrl)}" data-mv-download-fileid="${esc(slot.fileId)}" data-mv-download-name="${esc(downloadFileName)}" data-testid="mv-download-${esc(renter.uniqueId)}-${cat.key}" title="Download Photo" class="h-8 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition cursor-pointer">
                                                 ${iconHtml("download", "h-3 w-3")}
                                               </button>
-                                              <button type="button" data-mv-delete-slot="${esc(slotKey)}" data-testid="mv-delete-${esc(renter.uniqueId)}-${cat.key}" ${slotBusy ? "disabled" : ""} title="Permanently delete photo from Drive & Firebase" class="h-8 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-50">
+                                              <button type="button" data-mv-delete-slot="${esc(slotKey)}" data-testid="mv-delete-${esc(renter.uniqueId)}-${cat.key}" ${slotBusy ? "disabled" : ""} title="Permanently delete photo" class="h-8 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[11px] font-extrabold inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-50">
                                                 ${iconHtml("trash-2", "h-3 w-3")}
                                               </button>
                                             </div>`
@@ -586,7 +586,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
                                               <span class="h-9 w-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">${iconHtml("camera", "h-5 w-5")}</span>
                                               <span class="text-xs font-extrabold text-amber-900">Rejected · Retake Requested</span>
                                               ${slot.rejectionReason ? `<span data-testid="mv-reject-reason-${esc(renter.uniqueId)}-${cat.key}" class="rounded-md bg-rose-100 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-800">${esc(slot.rejectionReason)}</span>` : ""}
-                                              <span class="text-[10px] font-medium text-amber-700 leading-snug">Old photo deleted from Drive. Live Camera unlocked on Site 3.</span>
+                                              <span class="text-[10px] font-medium text-amber-700 leading-snug">Old photo deleted. Live Camera unlocked on Site 3.</span>
                                             </div>`
                                           : `
                                             <div data-testid="mv-empty-slot-${esc(renter.uniqueId)}-${cat.key}" class="aspect-[4/3] w-full rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/80 flex flex-col items-center justify-center gap-1.5 text-center p-3">
@@ -618,7 +618,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
                     : `<div class="kh-ap-card rounded-2xl py-12 px-6 text-center space-y-2" data-testid="mv-empty-renters">
                         <div class="mx-auto h-12 w-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">${iconHtml("users", "h-6 w-6")}</div>
                         <div class="text-sm font-extrabold text-slate-900">${ap.mediaSearch || mediaStatusFilter !== "all" ? "No Matching Active Renters" : "No Active Registered Renters Found"}</div>
-                        <p class="text-xs text-slate-500 max-w-md mx-auto">Only active registered renters from Firebase appear here. Blocked, deleted, or unregistered entries are automatically hidden.</p>
+                        <p class="text-xs text-slate-500 max-w-md mx-auto">Only active registered renters appear here. Blocked, deleted, or unregistered entries are automatically hidden.</p>
                       </div>`
                 }
               </div>`
@@ -713,7 +713,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
                     : `<div class="kh-ap-card rounded-2xl py-12 px-6 text-center space-y-2" data-testid="mv-history-empty">
                         <div class="mx-auto h-12 w-12 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center">${iconHtml("history", "h-6 w-6")}</div>
                         <div class="text-sm font-extrabold text-slate-900">No History Photos Saved Yet</div>
-                        <p class="text-xs text-slate-500 max-w-md mx-auto">Approved meter photos from active registered renters are archived here by Unique ID and Month (automatic 3-month rolling Drive cleanup keeps storage lean while numeric reading logs remain permanent).</p>
+                        <p class="text-xs text-slate-500 max-w-md mx-auto">Approved meter photos from active registered renters are archived here by Unique ID and Month (automatic 3-month rolling cleanup keeps storage lean while numeric reading logs remain permanent).</p>
                       </div>`
                 }
               </div>`
@@ -734,7 +734,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
               <span class="h-9 w-9 rounded-xl bg-blue-600 kh-ap-solid-text flex items-center justify-center shadow-sm shrink-0">${iconHtml("receipt-indian-rupee", "h-4.5 w-4.5")}</span>
               <div class="min-w-0">
                 <h3 class="text-xs sm:text-sm font-extrabold tracking-wide text-slate-900 uppercase truncate" data-testid="ap-utr-queue-title">PAYMENT &amp; PAYMENT PROOF QUEUE</h3>
-                <p class="text-[11px] font-medium text-slate-500">Live Firebase + Drive UTR Verification · Active Registered Renters · ${utrFilterRes.counts.all} Total</p>
+                <p class="text-[11px] font-medium text-slate-500">Live UTR Verification · Active Registered Renters · ${utrFilterRes.counts.all} Total</p>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -902,7 +902,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
             <span class="h-8 w-8 rounded-xl bg-rose-600 kh-ap-solid-text flex items-center justify-center shadow-sm">${iconHtml("wrench", "h-4 w-4")}</span>
             <div>
               <h3 class="text-sm font-extrabold text-slate-900 leading-tight">Maintenance Tickets</h3>
-              <p class="text-[11px] font-semibold text-emerald-700" data-testid="ap-tickets-sync-label">${visibleTickets.length} ticket${visibleTickets.length === 1 ? "" : "s"} shown · Live Firebase Sync</p>
+              <p class="text-[11px] font-semibold text-emerald-700" data-testid="ap-tickets-sync-label">${visibleTickets.length} ticket${visibleTickets.length === 1 ? "" : "s"} shown · Live Sync</p>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -1023,7 +1023,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
               : `<div class="py-14 px-6 text-center space-y-2.5" data-testid="ap-tickets-empty">
                   <div class="mx-auto h-14 w-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">${iconHtml("clipboard-check", "h-7 w-7")}</div>
                   <h4 class="text-base font-extrabold text-slate-900">No Maintenance Tickets</h4>
-                  <p class="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">Everything is running smoothly. Maintenance requests from Active Registered Renters sync here live from Firebase.</p>
+                  <p class="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">Everything is running smoothly. Maintenance requests from Active Registered Renters sync here live.</p>
                 </div>`
           }
         </div>

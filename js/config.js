@@ -93,6 +93,7 @@ const PAGE_ROUTES = {
 
 const IST_TIMEZONE = "Asia/Kolkata";
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const RENTER_PROFILE_PORTAL_URL = "https://voxiodev.github.io/KirayaHub-Renter/";
 
 const MAX_LOGIN_LOG_RECORDS = 50;
 const LOGIN_LOG_CLEANUP_BATCH_SIZE = 2;
@@ -578,6 +579,7 @@ const state = {
   receiptBill: null,
   receiptQrUrl: "",
   receiptQrUri: "",
+  receiptProfileQrUrl: "",
   receiptWhatsAppMenuOpen: false,
   receiptWhatsAppSelected: {},
   headerModal: null,

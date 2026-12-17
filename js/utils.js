@@ -752,6 +752,13 @@ function getImmutableReceiptData(bill) {
   return deepFreeze(cloned);
 }
 
+function resolveReceiptUniqueId(bill) {
+  if (!bill || typeof bill !== "object") return "";
+  const raw = String(bill.uniqueId || bill.renterUniqueId || bill.renterId || "").trim();
+  if (!raw || raw.toUpperCase() === "VACANT" || raw === "—") return "";
+  return raw;
+}
+
 function isBillLocked(bill) {
   if (!bill || typeof bill !== "object") return false;
   return bill.locked !== false;
@@ -3948,17 +3955,22 @@ function isSameUserAccount(sess, targetUser) {
   return false;
 }
 
-function evaluateAdminLogin(accounts, rawUsername, rawPassword) {
-  const normalizedUsername = String(rawUsername || "").trim().toLowerCase();
-  if (!normalizedUsername || !rawPassword) {
+function evaluateAdminLogin(accounts, rawEmail, rawPassword) {
+  const normalizedEmail = String(rawEmail || "").trim().toLowerCase();
+  if (!normalizedEmail || !rawPassword) {
     return { allowed: false, error: INVALID_CREDENTIALS_MESSAGE };
   }
-  const matched = (accounts || []).find(
-    (account) => String(account.username || "").trim().toLowerCase() === normalizedUsername
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return { allowed: false, error: "Please enter a valid Email ID." };
+  }
+  const emailMatches = (accounts || []).filter(
+    (account) => String((account && account.email) || "").trim().toLowerCase() === normalizedEmail
   );
-  if (!matched) {
+  if (emailMatches.length === 0) {
     return { allowed: false, error: INVALID_CREDENTIALS_MESSAGE };
   }
+  const matched =
+    emailMatches.find((account) => resolveAccountRole(account.role) === "admin") || emailMatches[0];
   if (isUserAccountBlocked(matched)) {
     return { allowed: false, blocked: true, account: matched, error: ACCOUNT_BLOCKED_MESSAGE };
   }

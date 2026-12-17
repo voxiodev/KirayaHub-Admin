@@ -425,6 +425,7 @@ function loadLayoutContext(stateOverrides = {}) {
   const drawnTexts = [];
   const fakeCanvasCtx = {
     scale() {},
+    translate() {},
     fillRect() {},
     strokeRect() {},
     beginPath() {},
@@ -433,6 +434,7 @@ function loadLayoutContext(stateOverrides = {}) {
     moveTo() {},
     lineTo() {},
     quadraticCurveTo() {},
+    bezierCurveTo() {},
     arc() {},
     fill() {},
     stroke() {},
@@ -775,6 +777,123 @@ test("Account Status, Payment Mode, and UPI QR Code (or Paid Badge) are independ
   assert.ok(paidKeys.includes("paidBadge"));
   assert.ok(!paidKeys.includes("upiQr"));
 });
+
+test("resolveReceiptUniqueId resolves tenant ID cleanly and ignores VACANT placeholders", () => {
+  assert.equal(utils.resolveReceiptUniqueId({ uniqueId: "KH-9001", renterId: "RNT-001" }), "KH-9001");
+  assert.equal(utils.resolveReceiptUniqueId({ renterId: "RNT-777" }), "RNT-777");
+  assert.equal(utils.resolveReceiptUniqueId({ renterId: "VACANT" }), "");
+  assert.equal(utils.resolveReceiptUniqueId({ uniqueId: "—" }), "");
+  assert.equal(utils.resolveReceiptUniqueId(null), "");
+});
+
+test("receipt modal and shared receipt image display tenant Unique ID while WhatsApp text share excludes it", async () => {
+  const bill = {
+    id: "bill_uid_01",
+    propertyName: "Sunrise Heights",
+    flatName: "Flat 302",
+    renterName: "Aarav Sharma",
+    uniqueId: "KH-4055",
+    renterId: "KH-4055",
+    billingMonth: "May 2026",
+    billingMonthKey: "2026-05",
+    billingDate: "2026-05-05",
+    paymentMode: "UPI",
+    baseRent: 14500,
+    electricity: { prevReading: 100, currentReading: 150, units: 50, ratePerUnit: 8, additionalCharge: 0, charge: 400 },
+    pngGas: { prevReading: 0, currentReading: 0, units: 0, ratePerUnit: 0, additionalCharge: 0, charge: 0 },
+    water: { prevReading: 0, currentReading: 0, units: 0, ratePerUnit: 0, additionalCharge: 0, charge: 0 },
+    netAdditional: 0,
+    carryForwardAmount: 0,
+    grandTotalBilled: 14900,
+    totalAmountPaid: 0,
+    closingBalance: 14900,
+    upiId: "owner@okaxis",
+    upiDisplayName: "Sunrise Owner",
+    ownerPhone: "9876543210",
+  };
+
+  const { ctx, drawnTexts } = loadLayoutContext({ receiptBill: bill });
+
+  const modalHtml = ctx.renderReceiptModal();
+  assert.match(
+    modalHtml,
+    /<div class="kh-rv-header-sub text-\[11px\] font-medium opacity-90" data-testid="receipt-unique-id">Unique ID:\s*<span[^>]*kh-rv-unique-id-val[^>]*text-red-500[^>]*>KH-4055<\/span><\/div>/
+  );
+
+  // WhatsApp Send Text must NOT include Unique ID
+  const allSelectedMap = Object.fromEntries(ctx.buildReceiptWhatsAppItems(bill).map((it) => [it.key, true]));
+  const waText = ctx.buildSelectedWhatsAppMessage(bill, allSelectedMap);
+  assert.doesNotMatch(waText, /Unique ID/i);
+  assert.doesNotMatch(waText, /KH-4055/);
+
+  // WhatsApp Send Image (and Download PDF canvas) MUST draw Unique ID
+  await ctx.renderSelectedReceiptImageFile(bill, allSelectedMap, "");
+  const canvasText = drawnTexts.join("\n");
+  assert.match(canvasText, /Unique ID:/);
+  assert.match(canvasText, /KH-4055/);
+  assert.match(canvasText, /Sunrise Heights - Flat 302/);
+});
+
+test("receipt modal and shared receipt image render right-side 'See your profile' QR for KirayaHub-Renter while WhatsApp text excludes it", async () => {
+  const qrCalls = [];
+  const { ctx, drawnTexts } = loadLayoutContext({
+    receiptBill: {
+      id: "bill_qr_profile_01",
+      propertyName: "Sunrise Heights",
+      flatName: "Flat 302",
+      renterName: "Aarav Sharma",
+      uniqueId: "KH-4055",
+      billingMonth: "May 2026",
+      billingMonthKey: "2026-05",
+      billingDate: "2026-05-05",
+      paymentMode: "UPI",
+      baseRent: 14500,
+      electricity: { prevReading: 100, currentReading: 150, units: 50, ratePerUnit: 8, additionalCharge: 0, charge: 400 },
+      pngGas: { prevReading: 0, currentReading: 0, units: 0, ratePerUnit: 0, additionalCharge: 0, charge: 0 },
+      water: { prevReading: 0, currentReading: 0, units: 0, ratePerUnit: 0, additionalCharge: 0, charge: 0 },
+      netAdditional: 0,
+      carryForwardAmount: 0,
+      grandTotalBilled: 14900,
+      totalAmountPaid: 0,
+      closingBalance: 14900,
+    },
+    receiptProfileQrUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
+  });
+  ctx.RENTER_PROFILE_PORTAL_URL = "https://voxiodev.github.io/KirayaHub-Renter/";
+  ctx.QRCode = {
+    async toDataURL(url) {
+      qrCalls.push(url);
+      return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
+    },
+  };
+  ctx.state.receiptProfileQrUrl = "";
+  const generatedUrl = await ctx.ensureProfilePortalQrDataUrl();
+  assert.equal(generatedUrl, "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB");
+  assert.deepEqual(qrCalls, ["https://voxiodev.github.io/KirayaHub-Renter/"]);
+
+  const modalHtml = ctx.renderReceiptModal();
+  assert.match(modalHtml, /data-testid="receipt-profile-qr-box"/);
+  assert.match(modalHtml, /data-testid="receipt-profile-qr-img"/);
+  assert.match(modalHtml, /<span class="kh-rv-profile-qr-label">See your profile<\/span>/);
+
+  const bill = ctx.state.receiptBill;
+  const allSelectedMap = Object.fromEntries(ctx.buildReceiptWhatsAppItems(bill).map((it) => [it.key, true]));
+  const waText = ctx.buildSelectedWhatsAppMessage(bill, allSelectedMap);
+  assert.doesNotMatch(waText, /voxiodev\.github\.io/i);
+  assert.doesNotMatch(waText, /See your profile/i);
+
+  // Stub Image constructor so canvas draws the data URL cleanly in Node
+  ctx.Image = class MockImage {
+    set src(val) {
+      this._src = val;
+      if (this.onload) this.onload();
+    }
+  };
+  await ctx.renderSelectedReceiptImageFile(bill, allSelectedMap, "");
+  const canvasText = drawnTexts.join("\n");
+  assert.match(canvasText, /See your profile/);
+});
+
 
 
 

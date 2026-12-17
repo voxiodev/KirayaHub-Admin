@@ -95,24 +95,24 @@ async function callAppsScript(action, payload = {}) {
     } catch {
       return {
         ok: false,
-        error: `Google Apps Script returned an unexpected response (HTTP ${res.status}). Check Web App deployment access ("Anyone").`,
+        error: `Unexpected server response (HTTP ${res.status}). Please try again.`,
       };
     }
     if (!res.ok) {
       return {
         ok: false,
         code: (json && json.code) || String(res.status),
-        error: (json && json.error) || `Google Apps Script request failed (HTTP ${res.status}).`,
+        error: (json && json.error) || `Request failed (HTTP ${res.status}). Please try again.`,
       };
     }
     if (!json || typeof json !== "object" || json.ok === false) {
-      return { ok: false, code: (json && json.code) || "", error: (json && json.error) || "Apps Script returned an error." };
+      return { ok: false, code: (json && json.code) || "", error: (json && json.error) || "Something went wrong. Please try again." };
     }
     return { ok: true, data: json.data ?? json, raw: json };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "Unable to reach Google Apps Script.",
+      error: err instanceof Error ? err.message : "Unable to connect to the server. Please try again.",
     };
   } finally {
     state.networkLoadingCount = Math.max(0, (Number(state.networkLoadingCount) || 0) - 1);
@@ -141,7 +141,7 @@ async function uploadPhotoToGoogleDrive({ file, category = "general", label = ""
     fullResolution: skipResize,
   });
   if (!res.ok) {
-    return { ok: false, error: res.error || "Google Drive upload failed via Apps Script." };
+    return { ok: false, error: res.error || "Photo upload failed. Please try again." };
   }
   const data = res.data || {};
   const fileId = String(data.fileId || "").trim();
@@ -151,7 +151,7 @@ async function uploadPhotoToGoogleDrive({ file, category = "general", label = ""
     : fileUrl;
   const directUrl = String(data.directUrl || defaultDirect).trim();
   if (!directUrl && !fileUrl) {
-    return { ok: false, error: "Google Apps Script did not return a Google Drive link." };
+    return { ok: false, error: "Upload failed to return a valid image link." };
   }
   return {
     ok: true,
@@ -179,7 +179,7 @@ async function deletePhotoFromGoogleDrive({ fileId = "", fileUrl = "", driveLink
     return {
       ok: false,
       fileId: resolvedId,
-      error: res.error || "Unable to delete photo from Google Drive.",
+      error: res.error || "Unable to delete photo. Please try again.",
     };
   }
   return {
@@ -263,7 +263,7 @@ async function fetchAppsScriptWorkspace() {
   return {
     ok: false,
     data: { ...EMPTY_WORKSPACE },
-    error: res.error || "Unable to load live rows from Google Sheets.",
+    error: res.error || "Unable to load live workspace data. Please try again.",
   };
 }
 
@@ -276,7 +276,7 @@ async function checkUniqueIdAvailability(uniqueId) {
       ok: false,
       available: false,
       taken: false,
-      error: res.error || "Unable to verify Unique ID in Google Sheets.",
+      error: res.error || "Unable to verify Unique ID right now. Please try again.",
     };
   }
   const taken = Boolean(res.data?.taken) || res.data?.available === false;
@@ -289,7 +289,7 @@ async function lookupRenterByAadhaarInSheets(aadhaarRaw) {
   const formatted = formatAadhaarNumber(digits);
   const res = await callAppsScript("lookup_aadhaar", { aadhaarNumber: formatted, aadhaar: digits });
   if (!res.ok) {
-    return { ok: false, found: false, error: res.error || "Unable to search Aadhaar in Google Sheet." };
+    return { ok: false, found: false, error: res.error || "Unable to search Aadhaar right now. Please try again." };
   }
   const payload = res.data || res.raw || {};
   if (payload.found && String(payload.uniqueId || "").trim()) {
@@ -1132,7 +1132,7 @@ async function listDriveFolderFiles(sinceMs = 0) {
       files: [],
       scannedAtMs: Date.now(),
       folderId: GOOGLE_DRIVE_FOLDER_ID,
-      error: res.error || "Unable to scan linked Google Drive folder.",
+      error: res.error || "Unable to scan linked documents right now.",
     };
   }
   const files = Array.isArray(res.data?.files) ? res.data.files : [];
@@ -1154,7 +1154,7 @@ async function runDriveMonitorScan(manual = false) {
     const scan = await listDriveFolderFiles(0);
     state.driveMonitorLastScanMs = scan.scannedAtMs;
     if (!scan.ok) {
-      state.driveMonitorError = scan.error || "Drive scan failed.";
+      state.driveMonitorError = scan.error || "Document scan failed.";
       if (manual && typeof showToast === "function") showToast(state.driveMonitorError);
       if (state.settingsOpen && state.settingsTab === "driveMonitor") shouldRender = true;
       return;
@@ -1167,7 +1167,7 @@ async function runDriveMonitorScan(manual = false) {
     );
     for (const fid of matchedFileIds) state.processedDriveFileIds.add(fid);
     if (updates.length === 0) {
-      if (manual && typeof showToast === "function") showToast("Google Drive scanned — all renter documents are up to date.");
+      if (manual && typeof showToast === "function") showToast("Documents checked — all renter documents are up to date.");
       if (state.settingsOpen && state.settingsTab === "driveMonitor") shouldRender = true;
       return;
     }
@@ -1201,7 +1201,7 @@ async function runDriveMonitorScan(manual = false) {
     if (syncedSlotsTotal > 0) shouldRender = true;
     if (typeof showToast === "function") {
       showToast(
-        `Auto-synced ${syncedSlotsTotal} Drive document${syncedSlotsTotal === 1 ? "" : "s"} to Firestore.`
+        `Auto-synced ${syncedSlotsTotal} document${syncedSlotsTotal === 1 ? "" : "s"} successfully.`
       );
     }
   } finally {
@@ -1243,7 +1243,7 @@ async function deleteMediaFileFromGoogleDriveDirect(fileId) {
     );
     return { ok: res.ok || res.status === 404, status: res.status, fileId: cleanId };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Drive delete failed", fileId: cleanId };
+    return { ok: false, error: err instanceof Error ? err.message : "Unable to delete photo", fileId: cleanId };
   }
 }
 
@@ -1542,11 +1542,11 @@ async function loadLandAndFdData(silent = false) {
     if (res.ok && res.data && typeof res.data === "object") {
       applyLandFdDataToState(res.data);
     } else if (!silent) {
-      lfd.error = res.error || "Unable to load Land & FD records from Google Sheets.";
+      lfd.error = res.error || "Unable to load Land & FD records. Please try again.";
     }
   } catch (err) {
     if (!silent) {
-      lfd.error = err instanceof Error ? err.message : "Unable to load Land & FD records from Google Sheets.";
+      lfd.error = err instanceof Error ? err.message : "Unable to load Land & FD records. Please try again.";
     }
   } finally {
     lfd.loading = false;

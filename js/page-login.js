@@ -492,15 +492,17 @@ function renderLoginScreen() {
           <!-- Sign-In Form -->
           <form id="kh-login-form" class="space-y-4" novalidate>
             <div>
-              <label for="kh-username" class="block text-[13px] font-semibold text-[#1D2625] mb-1.5">Username</label>
+              <label for="kh-username" class="block text-[13px] font-semibold text-[#1D2625] mb-1.5">Email ID</label>
               <div class="relative">
-                ${iconHtml("user", "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-[17px] w-[17px] text-[#6B7774]")}
+                ${iconHtml("mail", "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-[17px] w-[17px] text-[#6B7774]")}
                 <input
                   id="kh-username"
-                  name="username"
-                  type="text"
-                  autocomplete="username"
-                  placeholder="Enter your admin username"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="Enter your email ID"
                   value="${esc(state.loginUsername)}"
                   ${state.loginVerifying ? "disabled" : ""}
                   class="kh-login-input w-full h-12 sm:h-11 rounded-[10px] pl-10 pr-4 text-[14.5px] sm:text-[14px] outline-none"
@@ -603,8 +605,8 @@ function renderApp() {
   refreshIcons();
 }
 
-async function handleLogin(rawUsername, rawPassword, rememberOverride) {
-  const trimmedUser = String(rawUsername || "").trim();
+async function handleLogin(rawEmail, rawPassword, rememberOverride) {
+  const trimmedEmail = String(rawEmail || "").trim();
   const rememberSession =
     typeof rememberOverride === "boolean"
       ? rememberOverride
@@ -618,21 +620,24 @@ async function handleLogin(rawUsername, rawPassword, rememberOverride) {
   await configureFirebaseSessionPersistence(rememberSession);
   let liveUsers = state.users;
   try {
-    const [fetchedUsers, directMatch] = await Promise.all([
+    const [fetchedUsers, emailMatches] = await Promise.all([
       fetchFirebaseUsers(state.users),
-      lookupFirebaseUserByUsername(trimmedUser),
+      lookupFirebaseUserByEmail(trimmedEmail),
     ]);
     const merged = new Map();
-    for (const u of [...fetchedUsers, ...state.users]) {
+    for (const u of [
+      ...fetchedUsers,
+      ...state.users,
+      ...(Array.isArray(emailMatches) ? emailMatches : []),
+    ]) {
       if (u && u.id) merged.set(u.id, u);
     }
-    if (directMatch && directMatch.id) merged.set(directMatch.id, directMatch);
     liveUsers = Array.from(merged.values());
     state.users = liveUsers;
   } catch {}
 
-  // 3. Verify username and password
-  const evalResult = evaluateAdminLogin(liveUsers, trimmedUser, rawPassword);
+  // 3. Verify Email ID and password
+  const evalResult = evaluateAdminLogin(liveUsers, trimmedEmail, rawPassword);
   if (!evalResult.allowed || !evalResult.account) {
     return { ok: false, error: evalResult.error || INVALID_CREDENTIALS_MESSAGE };
   }

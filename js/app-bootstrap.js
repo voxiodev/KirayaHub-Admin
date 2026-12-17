@@ -214,7 +214,7 @@ async function executeSaveOrDeleteRenterLeaveReason({ record, leaveReason, sourc
     if (isDelete) {
       showToast(apiRes.ok ? "Reason for leaving deleted & synced." : "Reason for leaving deleted locally.");
     } else {
-      showToast(apiRes.ok ? "Reason for leaving saved to Google Sheets." : "Reason for leaving saved locally.");
+      showToast(apiRes.ok ? "Reason for leaving saved successfully." : "Reason for leaving saved locally.");
     }
     return { ok: true };
   } catch (err) {
@@ -287,7 +287,7 @@ function checkActiveSessionBlockedAgainstUsers(usersList) {
   if (matched) {
     state.sessionSeenInLiveUsers = true;
   } else if (shouldAutoLogoutDeletedSession(state.session, list, state.sessionSeenInLiveUsers)) {
-    handleDeletedAccountAutoLogout("Your account was deleted from Firebase. You have been signed out automatically.");
+    handleDeletedAccountAutoLogout("Your account was deleted. You have been signed out automatically.");
     return true;
   }
   if (matched && isUserAccountBlocked(matched)) {
@@ -344,7 +344,7 @@ async function handleDeletedAccountAutoLogout(reasonMsg = "") {
   khSingleDeviceSession.cleanupLocalOnly();
   wipeAllBrowserSessionAndCache();
   try {
-    window.sessionStorage.setItem("kirayahub_login_flash_error", String(reasonMsg || "Your account was deleted from Firebase. You have been signed out automatically."));
+    window.sessionStorage.setItem("kirayahub_login_flash_error", String(reasonMsg || "Your account was deleted. You have been signed out automatically."));
   } catch {}
   try { await signOutFirebaseAuth(); } catch {}
   window.location.replace(PAGE_ROUTES.login);
@@ -364,13 +364,7 @@ async function handleUpdateAdminProfile(updates, options = {}) {
     state.users.find((u) => u.username.trim().toLowerCase() === state.session.username.trim().toLowerCase());
   const targetId = userRecord?.id || state.session.id;
   const normalizedUpdates = { ...updates };
-  if (normalizedUpdates.username) {
-    const cleaned = normalizedUpdates.username.trim().toLowerCase();
-    if (isUsernameTaken(state.users, cleaned, targetId)) {
-      return { ok: false, error: "Username is already taken by another account." };
-    }
-    normalizedUpdates.username = cleaned;
-  }
+  delete normalizedUpdates.username;
   if (normalizedUpdates.email !== undefined) {
     const cleanedEmail = String(normalizedUpdates.email || "").trim().toLowerCase();
     if (cleanedEmail) {
@@ -389,26 +383,14 @@ async function handleUpdateAdminProfile(updates, options = {}) {
   await updateFirebaseUser(targetId, normalizedUpdates);
   state.users = state.users.map((u) => (u.id === targetId ? { ...u, ...normalizedUpdates } : u));
   saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
-  const prevUsername = state.session.username;
   state.session = {
     ...state.session,
     name: normalizedUpdates.name || state.session.name,
-    username: normalizedUpdates.username ? normalizedUpdates.username : state.session.username,
     email: normalizedUpdates.email !== undefined ? normalizedUpdates.email : state.session.email || "",
     mobile: normalizedUpdates.mobile !== undefined ? normalizedUpdates.mobile : state.session.mobile || "",
   };
   persistSession(state.session);
-  if (normalizedUpdates.username && normalizedUpdates.username !== prevUsername) {
-    await khSingleDeviceSession.migrateUsernameKey(
-      prevUsername,
-      normalizedUpdates.username,
-      state.session.sessionToken,
-      state.session.deviceId,
-      navigator.userAgent.slice(0, 90),
-      () => triggerSessionConflictLockout(state.session?.username)
-    );
-  }
-  if (!silentToast) showToast("Admin profile updated in Firebase.");
+  if (!silentToast) showToast("Admin profile updated successfully.");
   if (!skipRender) renderApp();
   return { ok: true };
 }
@@ -428,7 +410,7 @@ async function startSessionMonitors() {
     sess.id,
     sess.username,
     (isBlockedNow) => { if (isBlockedNow && state.session && isSameUserAccount(state.session, sess)) triggerLiveAccountBlockedLockout(); },
-    () => { if (state.session && isSameUserAccount(state.session, sess)) handleDeletedAccountAutoLogout("Your account was deleted from Firebase. You have been signed out automatically."); }
+    () => { if (state.session && isSameUserAccount(state.session, sess)) handleDeletedAccountAutoLogout("Your account was deleted. You have been signed out automatically."); }
   );
   const savedTheme = await fetchFirebaseUserTheme(sess.id, sess.username);
   if (savedTheme && savedTheme !== state.activeTheme) { state.activeTheme = savedTheme; renderApp(); }
@@ -828,13 +810,13 @@ document.addEventListener("click", async (e) => {
     const fdDelBtn = target.closest("[data-fd-delete-entry]");
     if (fdDelBtn) {
       const entry = (state.landFd.fdPortfolio || []).find((x) => x.id === fdDelBtn.getAttribute("data-fd-delete-entry"));
-      if (entry) openDeleteConfirmModal({ kind: "fd_entry", title: "Delete FD / Portfolio Entry?", detail: "This entry will be permanently deleted from Google Sheet FD_Portfolio.", entryId: entry.id, summaryRows: [{ label: "Purpose", value: entry.purpose || "-" }, { label: "Amount", value: `₹${formatINR(entry.initialAmount)}`, highlight: true }] });
+      if (entry) openDeleteConfirmModal({ kind: "fd_entry", title: "Delete FD / Portfolio Entry?", detail: "This entry will be permanently deleted from your FD & Portfolio records.", entryId: entry.id, summaryRows: [{ label: "Purpose", value: entry.purpose || "-" }, { label: "Amount", value: `₹${formatINR(entry.initialAmount)}`, highlight: true }] });
       return;
     }
     const lfdActBtn = target.closest("[data-lfd-action]");
     if (lfdActBtn) {
       const act = lfdActBtn.getAttribute("data-lfd-action");
-      if (act === "sync-sheets") { await loadLandAndFdData(false); showToast("Land Records & FD Portfolio synced with Google Sheets."); }
+      if (act === "sync-sheets") { await loadLandAndFdData(false); showToast("Land Records & FD Portfolio synced successfully."); }
       else if (act === "open-create-plot") {
         state.landFd.activeTab = "land";
         state.landFd.landView = "create";
@@ -976,7 +958,7 @@ document.addEventListener("click", async (e) => {
       } else if (mvAct === "refresh-media") {
         ap.mediaHistoryPhotos = await runMediaThreeMonthAutoCleanup(ap.mediaHistoryPhotos || []);
         renderApp();
-        showToast("Media Verification is synced live via Firebase.");
+        showToast("Media Verification synced successfully.");
       }
       return;
     }
@@ -1103,7 +1085,7 @@ document.addEventListener("click", async (e) => {
         ap.mediaRenterDocs = [updatedDoc, ...(ap.mediaRenterDocs || []).filter((d) => d.id !== updatedDoc.id)];
         await saveFirebaseMediaRenterDoc(updatedDoc);
         renderApp();
-        showToast(`Saved ${category.toUpperCase()} reading (${val}${delta.valid && delta.hasPrev ? ` · +${delta.consumedUnits} units` : ""}) in Firebase.`);
+        showToast(`Saved ${category.toUpperCase()} reading (${val}${delta.valid && delta.hasPrev ? ` · +${delta.consumedUnits} units` : ""}) successfully.`);
       }
       return;
     }
@@ -1156,13 +1138,13 @@ document.addEventListener("click", async (e) => {
       const ap = state.adminPanel, monthKey = ap.mediaMonthKey || getISTMonthKey();
       const match = buildActiveRenterVerificationCards(state.workspace.flats, state.workspace.properties, ap.mediaRenterDocs || [], (ap.mediaGlobalByMonth || {})[monthKey], monthKey, "", { users: state.users, statusFilter: "all" }).find((c) => c.renter.uniqueId === uid);
       const catMeta = MEDIA_VERIFICATION_CATEGORIES.find((c) => c.key === category);
-      if (match && catMeta) openDeleteConfirmModal({ kind: "mv_delete_slot", title: "Permanently Delete Uploaded Photo?", detail: "This will permanently delete the image from Google Drive, remove its link from Firebase (clearing it from Site 2 and Site 3), and reset the slot to No Photo Uploaded.", mvUid: uid, mvCategory: category, mvMonthKey: monthKey, summaryRows: [{ label: "Renter", value: `${match.renter.renterName} (${uid})` }, { label: "Photo Slot", value: catMeta.slotTitle }, { label: "Month", value: formatMediaMonthLabel(monthKey) }] });
+      if (match && catMeta) openDeleteConfirmModal({ kind: "mv_delete_slot", title: "Permanently Delete Uploaded Photo?", detail: "This will permanently delete the image, clear it from Site 2 and Site 3, and reset the slot to No Photo Uploaded.", mvUid: uid, mvCategory: category, mvMonthKey: monthKey, summaryRows: [{ label: "Renter", value: `${match.renter.renterName} (${uid})` }, { label: "Photo Slot", value: catMeta.slotTitle }, { label: "Month", value: formatMediaMonthLabel(monthKey) }] });
       return;
     }
     const mvDeleteHistBtn = target.closest("[data-mv-delete-history]");
     if (mvDeleteHistBtn) {
       const entry = (state.adminPanel.mediaHistoryPhotos || []).find((h) => h.id === String(mvDeleteHistBtn.getAttribute("data-mv-delete-history") || ""));
-      if (entry) openDeleteConfirmModal({ kind: "mv_delete_history", title: "Permanently Delete History Photo?", detail: "This will permanently delete this archived photo from Google Drive and remove its record from Firebase across Site 2 and Site 3.", mvHistoryId: entry.id, summaryRows: [{ label: "Renter", value: `${entry.renterName} (${entry.uniqueId})` }, { label: "Category", value: entry.categoryLabel }, { label: "Month", value: entry.monthLabel }] });
+      if (entry) openDeleteConfirmModal({ kind: "mv_delete_history", title: "Permanently Delete History Photo?", detail: "This will permanently delete this archived photo and remove its record across Site 2 and Site 3.", mvHistoryId: entry.id, summaryRows: [{ label: "Renter", value: `${entry.renterName} (${entry.uniqueId})` }, { label: "Category", value: entry.categoryLabel }, { label: "Month", value: entry.monthLabel }] });
       return;
     }
     const apNotifTplBtn = target.closest("[data-ap-notif-template]");
@@ -1210,17 +1192,17 @@ document.addEventListener("click", async (e) => {
     if (apActionBtn) {
       const act = apActionBtn.getAttribute("data-ap-action");
       const ap = state.adminPanel;
-      if (act === "refresh-all") { await loadAdminPanelSheetData("all", false); showToast("Control Center synced with Firebase & Google Sheets."); }
+      if (act === "refresh-all") { await loadAdminPanelSheetData("all", false); showToast("Control Center synced successfully."); }
       else if (act === "toggle-utr-create") { ap.utrCreateOpen = !ap.utrCreateOpen; renderApp(); }
-      else if (act === "refresh-utr") { await loadAdminPanelSheetData("utr", false); showToast("UTR payment rows synced with Firebase & Google Sheets."); }
+      else if (act === "refresh-utr") { await loadAdminPanelSheetData("utr", false); showToast("UTR payment rows synced successfully."); }
       else if (act === "toggle-ticket-create") { ap.ticketCreateOpen = !ap.ticketCreateOpen; renderApp(); }
-      else if (act === "refresh-contact") { await loadAdminPanelSheetData("contact", false); showToast("Contact settings reloaded from Google Sheets."); }
+      else if (act === "refresh-contact") { await loadAdminPanelSheetData("contact", false); showToast("Contact settings reloaded successfully."); }
       return;
     }
     const apDelNotifBtn = target.closest("[data-ap-delete-notif]");
     if (apDelNotifBtn) {
       const item = (state.adminPanel.notifications || []).find((x) => x.id === apDelNotifBtn.getAttribute("data-ap-delete-notif"));
-      if (item) openDeleteConfirmModal({ kind: "admin_notification", title: "Delete Broadcast Notification?", detail: "This notification will be permanently removed from Firebase and hidden across connected portals.", notifId: item.id, summaryRows: [{ label: "Title", value: item.title || "Portal Notice" }, { label: "Target", value: item.targetLabel || "All Active Users" }] });
+      if (item) openDeleteConfirmModal({ kind: "admin_notification", title: "Delete Broadcast Notification?", detail: "This notification will be permanently removed and hidden across connected portals.", notifId: item.id, summaryRows: [{ label: "Title", value: item.title || "Portal Notice" }, { label: "Target", value: item.targetLabel || "All Active Users" }] });
       return;
     }
     const utrStatusTabBtn = target.closest("[data-utr-status-filter]");
@@ -1346,7 +1328,7 @@ document.addEventListener("click", async (e) => {
     const apDelUtrBtn = target.closest("[data-ap-delete-utr]");
     if (apDelUtrBtn) {
       const item = (state.adminPanel.utrPayments || []).find((x) => x.id === apDelUtrBtn.getAttribute("data-ap-delete-utr"));
-      if (item) openDeleteConfirmModal({ kind: "admin_utr_payment", title: "Delete UTR Payment Entry?", detail: "This will permanently delete the UTR payment row from Firebase & Google Sheets and remove any attached Drive proof.", paymentId: item.id, proofFileId: item.proofFileId || "", proofUrl: item.proofUrl || "", summaryRows: [{ label: "Tenant", value: item.renterName || "Tenant" }, { label: "UTR & Amount", value: `${item.utrNumber || "—"} · ₹${formatINR(item.amount)}`, highlight: true }] });
+      if (item) openDeleteConfirmModal({ kind: "admin_utr_payment", title: "Delete UTR Payment Entry?", detail: "This will permanently delete the UTR payment row and remove any attached payment proof image.", paymentId: item.id, proofFileId: item.proofFileId || "", proofUrl: item.proofUrl || "", summaryRows: [{ label: "Tenant", value: item.renterName || "Tenant" }, { label: "UTR & Amount", value: `${item.utrNumber || "—"} · ₹${formatINR(item.amount)}`, highlight: true }] });
       return;
     }
     const apViewTicketPhotoBtn = target.closest("[data-ap-view-ticket-photo]");
@@ -1361,7 +1343,7 @@ document.addEventListener("click", async (e) => {
     const apDelTicketBtn = target.closest("[data-ap-delete-ticket]");
     if (apDelTicketBtn) {
       const ticket = (state.adminPanel.tickets || []).find((x) => x.id === apDelTicketBtn.getAttribute("data-ap-delete-ticket"));
-      if (ticket) openDeleteConfirmModal({ kind: "admin_ticket", title: "Permanently Delete Maintenance Ticket?", detail: "This will permanently remove the ticket, its linked repair expense (if any), and its Google Drive issue photo from Firebase.", ticketId: ticket.id, ticket, summaryRows: [{ label: "Issue", value: ticket.title || "Maintenance Request" }, { label: "Unit / Tenant", value: [ticket.propertyName, ticket.flatName, ticket.renterName].filter(Boolean).join(" · ") || "General" }] });
+      if (ticket) openDeleteConfirmModal({ kind: "admin_ticket", title: "Permanently Delete Maintenance Ticket?", detail: "This will permanently remove the ticket, its linked repair expense (if any), and its uploaded issue photo.", ticketId: ticket.id, ticket, summaryRows: [{ label: "Issue", value: ticket.title || "Maintenance Request" }, { label: "Unit / Tenant", value: [ticket.propertyName, ticket.flatName, ticket.renterName].filter(Boolean).join(" · ") || "General" }] });
       return;
     }
     const histEditBtn = target.closest("[data-history-edit-bill]");
@@ -1385,7 +1367,7 @@ document.addEventListener("click", async (e) => {
     if (rowDelBillBtn) {
       const bid = rowDelBillBtn.getAttribute("data-delete-bill");
       const bill = state.workspace.bills.find((b) => b.id === bid);
-      openDeleteConfirmModal({ kind: "bill", title: "Delete This Bill?", detail: "This will permanently remove the bill from the billing history and Apps Script ledger.", bill: bill || { id: bid } });
+      openDeleteConfirmModal({ kind: "bill", title: "Delete This Bill?", detail: "This will permanently remove the bill from the billing history and ledger.", bill: bill || { id: bid } });
       return;
     }
     const recBtn = target.closest("[data-open-receipt]");
@@ -1571,8 +1553,8 @@ document.addEventListener("click", async (e) => {
           kind: "renter_history",
           title: isActiveCard ? "Delete Active Renter, Bills & Unique ID?" : "Delete Renter, Bills & Unique ID?",
           detail: isActiveCard
-            ? `This will permanently delete this active renter, ${delBillsCount} bill(s), and their Unique ID from the flat, Renter History, Google Sheets, Firebase, and Google Drive, and reset the flat to Vacant.`
-            : `This will permanently delete this renter, ${delBillsCount} bill(s), and their Unique ID from Renter History, Google Sheets, Firebase, and Google Drive.`,
+            ? `This will permanently delete this active renter, ${delBillsCount} bill(s), and their Unique ID from the flat, Renter History, and uploaded files, and reset the flat to Vacant.`
+            : `This will permanently delete this renter, ${delBillsCount} bill(s), and their Unique ID from Renter History and uploaded files.`,
           cancelLabel: "No, Cancel",
           confirmLabel: "Yes, Delete",
           recordId: id,
@@ -1686,7 +1668,7 @@ document.addEventListener("click", async (e) => {
         state.users = state.users.map((x) => (x.id === uid ? { ...x, isBlocked: nextBlocked } : x));
         saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
         await updateFirebaseUser(uid, { isBlocked: nextBlocked });
-        showToast(nextBlocked ? "User blocked in Firebase." : "User unblocked in Firebase.");
+        showToast(nextBlocked ? "User blocked successfully." : "User unblocked successfully.");
         renderApp();
       }
       return;
@@ -1696,7 +1678,7 @@ document.addEventListener("click", async (e) => {
       const uid = duBtn.getAttribute("data-delete-user");
       const u = state.users.find((x) => x.id === uid);
       if (u && isSameUserAccount(state.session, u)) { showToast("You cannot delete your own currently logged-in account."); return; }
-      openDeleteConfirmModal({ kind: "user", title: "Delete User Account?", detail: "This user ID will be permanently deleted from Firebase Firestore.", userId: uid, summaryRows: u ? [{ label: "Full Name", value: u.name || "" }, { label: "Username / Role", value: `@${u.username || ""} (${String(u.role || "").toUpperCase()})` }] : [] });
+      openDeleteConfirmModal({ kind: "user", title: "Delete User Account?", detail: "This user ID will be permanently deleted.", userId: uid, summaryRows: u ? [{ label: "Full Name", value: u.name || "" }, { label: "Username / Role", value: `@${u.username || ""} (${String(u.role || "").toUpperCase()})` }] : [] });
       return;
     }
     const docDownloadBtn = target.closest("[data-doc-download]");
@@ -1732,7 +1714,7 @@ document.addEventListener("click", async (e) => {
       const key = docDeleteBtn.getAttribute("data-doc-delete");
       const docLabel = key === "aadhaarFront" ? "Aadhaar Front" : key === "aadhaarBack" ? "Aadhaar Back" : "Renter Photo";
       const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
-      openDeleteConfirmModal({ kind: "kyc_photo", title: `Delete ${docLabel}?`, detail: "This will remove the photo from Firebase/Sheets and permanently delete the image file from Google Drive.", docKey: key, docLabel, summaryRows: [{ label: "Document", value: docLabel }, flat ? { label: "Flat / Renter", value: [flat.flatName, flat.renterName].filter(Boolean).join(" — ") } : null].filter(Boolean) });
+      openDeleteConfirmModal({ kind: "kyc_photo", title: `Delete ${docLabel}?`, detail: "This will permanently delete the uploaded photo.", docKey: key, docLabel, summaryRows: [{ label: "Document", value: docLabel }, flat ? { label: "Flat / Renter", value: [flat.flatName, flat.renterName].filter(Boolean).join(" — ") } : null].filter(Boolean) });
       return;
     }
     const calcPhotoDeleteBtn = target.closest("[data-calc-photo-delete]");
@@ -1744,7 +1726,7 @@ document.addEventListener("click", async (e) => {
       const storedFileId = String(d[isPaymentProof ? "paymentProofFileId" : `${slot}PhotoFileId`] || "").trim();
       if (!rawUrl && !driveLink && !storedFileId) return;
       const slotLabel = isPaymentProof ? "Payment Proof Photo" : slot === "elec" ? "Electricity Sub-Meter Photo" : slot === "png" ? "PNG Gas Sub-Meter Photo" : "Water Sub-Meter Photo";
-      openDeleteConfirmModal({ kind: "calc_photo", title: `Delete ${slotLabel}?`, detail: "This will remove the photo from the bill and permanently delete the image file from Google Drive.", slot, slotLabel, summaryRows: [{ label: "Photo Type", value: slotLabel }] });
+      openDeleteConfirmModal({ kind: "calc_photo", title: `Delete ${slotLabel}?`, detail: "This will permanently remove the photo from this bill.", slot, slotLabel, summaryRows: [{ label: "Photo Type", value: slotLabel }] });
       return;
     }
     const shiftSelectEl = target.closest("[data-shift-select-flat]");
@@ -1987,7 +1969,7 @@ document.addEventListener("click", async (e) => {
               accSync = await syncRenterLifetimeFirebaseAccountOnProfileSave({ uniqueId: updatedFlat.uniqueId || updatedFlat.renterId || "", renterName: updatedFlat.renterName || "", mobileNumber: updatedFlat.mobileNumber || "", aadhaarNumber: updatedFlat.aadhaarNumber || "", propertyName: (updatedProp || prop)?.name || "", flatName: updatedFlat.flatName || "", renterStatus: updatedFlat.renterStatus || "Active" }).catch(() => null);
             }
             state.profileDraft = null; state.profileSaving = false; state.lastSheetSyncMs = Date.now(); renderApp();
-            showToast(accSync?.toastMessage || "Saved to Google Sheets.");
+            showToast(accSync?.toastMessage || "Saved successfully.");
           } catch (err) { state.profileSaving = false; renderApp(); showToast(err instanceof Error ? err.message : "Save failed."); }
           finally { state.profileSaving = false; actionEl.disabled = false; }
         }
@@ -2010,7 +1992,7 @@ document.addEventListener("click", async (e) => {
         const curUtr = (state.adminPanel.utrPayments || []).find((x) => x.id === z.utrPaymentId);
         if (curUtr) { const cleanedUtr = { ...curUtr, proofUrl: "", proofFileId: "" }; await saveFirebaseUtrPayment(cleanedUtr); state.adminPanel.utrFirebaseRows = [cleanedUtr, ...(state.adminPanel.utrFirebaseRows || []).filter((x) => x.id !== z.utrPaymentId)]; }
         state.adminPanel.utrPayments = (state.adminPanel.utrPayments || []).map((x) => x.id === z.utrPaymentId ? { ...x, proofUrl: "", proofFileId: "" } : x);
-        state.profileZoomPhoto = null; showToast("Proof image permanently deleted from Google Drive.");
+        state.profileZoomPhoto = null; showToast("Proof image deleted successfully.");
       } finally { if (state.profileZoomPhoto) state.profileZoomPhoto.deletingPhotoOnly = false; renderApp(); }
     } else if (action === "zoom-delete-ticket-photo-confirm" && state.profileZoomPhoto?.ticketPhotoId) {
       const z = state.profileZoomPhoto;
@@ -2019,7 +2001,7 @@ document.addEventListener("click", async (e) => {
         await deletePhotoFromGoogleDrive({ fileId: z.fileId || "", fileUrl: z.rawUrl || z.url || "" }).catch(() => {});
         const curTicket = (state.adminPanel.tickets || []).find((x) => x.id === z.ticketPhotoId);
         if (curTicket) { const updatedTicket = { ...curTicket, photoUrl: "", photoFileId: "" }; await saveFirebaseMaintenanceTicket(updatedTicket); state.adminPanel.tickets = (state.adminPanel.tickets || []).map((x) => x.id === z.ticketPhotoId ? updatedTicket : x); }
-        state.profileZoomPhoto = null; showToast("Issue photo permanently deleted from Google Drive.");
+        state.profileZoomPhoto = null; showToast("Issue photo deleted successfully.");
       } finally { if (state.profileZoomPhoto) state.profileZoomPhoto.deletingPhotoOnly = false; renderApp(); }
     } else if (action === "close-utr-reject-modal") { if (!(actionEl.hasAttribute("data-utr-reject-backdrop") && target.closest("[data-utr-reject-card]")) && !state.adminPanel.utrRejectModal?.submitting) { state.adminPanel.utrRejectModal = null; renderApp(); } }
     else if (action === "close-mv-reject-modal") { if (!(actionEl.hasAttribute("data-mv-reject-backdrop") && target.closest("[data-mv-reject-card]")) && !state.adminPanel.mediaRejectModal?.submitting) { state.adminPanel.mediaRejectModal = null; renderApp(); } }
@@ -2048,7 +2030,7 @@ document.addEventListener("click", async (e) => {
           if (state.editingBill?.id === bid) { state.editingBill = null; state.calcDraft = null; }
           if (state.receiptBill?.id === bid) state.receiptBill = null;
           await commitWorkspace((prev) => ({ ...prev, bills: prev.bills.filter((b) => b.id !== bid) }), "delete_bill", { billId: bid });
-          showToast("Bill deleted from Apps Script ledger.");
+          showToast("Bill deleted successfully.");
         } else if (req.kind === "kyc_photo" && state.profileDraft) {
           const key = req.docKey, urlField = key === "aadhaarFront" ? "aadhaarFrontUrl" : key === "aadhaarBack" ? "aadhaarBackUrl" : "renterPhotoUrl";
           const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId), prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
@@ -2165,7 +2147,7 @@ document.addEventListener("click", async (e) => {
         } else if (req.kind === "admin_notification" && req.notifId) {
           state.adminPanel.notifications = (state.adminPanel.notifications || []).filter((x) => x.id !== req.notifId);
           await deleteFirebaseNotification(req.notifId);
-          showToast("Notification permanently deleted from Firebase.");
+          showToast("Notification deleted successfully.");
         } else if (req.kind === "mv_delete_slot" && req.mvUid && req.mvCategory && req.mvMonthKey) {
           const ap = state.adminPanel, match = buildActiveRenterVerificationCards(state.workspace.flats, state.workspace.properties, ap.mediaRenterDocs || [], (ap.mediaGlobalByMonth || {})[req.mvMonthKey], req.mvMonthKey, "").find((c) => c.renter.uniqueId === req.mvUid);
           if (match) {
@@ -2328,7 +2310,7 @@ document.addEventListener("click", async (e) => {
       openDeleteConfirmModal({
         kind: "rh_leave_reason",
         title: "Delete Reason for Leaving?",
-        detail: "This will permanently remove the saved Reason for Leaving from this renter's profile and Google Sheets.",
+        detail: "This will permanently remove the saved Reason for Leaving from this renter's profile.",
         cancelLabel: "Cancel",
         confirmLabel: "Yes, Delete",
         record: currentViewing,
@@ -2385,7 +2367,7 @@ document.addEventListener("click", async (e) => {
       openDeleteConfirmModal({
         kind: "gs_leave_reason",
         title: "Delete Reason for Leaving?",
-        detail: "This will permanently remove the saved Reason for Leaving from this renter's profile and Google Sheets.",
+        detail: "This will permanently remove the saved Reason for Leaving from this renter's profile.",
         cancelLabel: "Cancel",
         confirmLabel: "Yes, Delete",
         record: currentProf,
@@ -2464,9 +2446,9 @@ document.addEventListener("click", async (e) => {
     else if (action === "edit-perm-select-all" && state.editingUser) { const allOn = {}; for (const m of SITE4_PERMISSION_MODULES) allOn[m.key] = true; state.editingUser = { ...state.editingUser, permissions: allOn }; renderApp(); }
     else if (action === "edit-perm-clear-all" && state.editingUser) { const allOff = {}; for (const m of SITE4_PERMISSION_MODULES) allOff[m.key] = false; state.editingUser = { ...state.editingUser, permissions: allOff }; renderApp(); }
     else if (action === "save-edit-user" && state.editingUser) {
-      const userId = String(state.editingUser.userId || "").trim(), name = String(document.getElementById("kh-eu-name")?.value || state.editingUser.name || "").trim(), username = String(document.getElementById("kh-eu-username")?.value || state.editingUser.username || "").trim().toLowerCase(), email = String(state.editingUser.email ?? "").trim(), role = String(document.getElementById("kh-eu-role")?.value || state.editingUser.role || "renter").trim().toLowerCase();
-      if (!name || !username) { showToast("Name and Username are required."); return; }
-      const id = state.editingUser.id, updates = { userId, name, username, email, role };
+      const userId = String(state.editingUser.userId || "").trim(), name = String(document.getElementById("kh-eu-name")?.value || state.editingUser.name || "").trim(), email = String(state.editingUser.email ?? "").trim(), role = String(document.getElementById("kh-eu-role")?.value || state.editingUser.role || "renter").trim().toLowerCase();
+      if (!name) { showToast("Full Name is required."); return; }
+      const id = state.editingUser.id, updates = { userId, name, email, role };
       if (role === "viewer" || role === "manager") {
         const permMap = {}; document.querySelectorAll("[data-edit-perm-module]").forEach((cb) => { const key = cb.getAttribute("data-edit-perm-module"); if (key) permMap[key] = Boolean(cb.checked); });
         Object.assign(updates, buildRolePermissionsPayload(role, Object.keys(permMap).length > 0 ? permMap : (state.editingUser.permissions || buildDefaultRolePermissions(role))));
@@ -2474,7 +2456,7 @@ document.addEventListener("click", async (e) => {
       state.users = state.users.map((u) => (u.id === id ? { ...u, ...updates } : u));
       saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
       await updateFirebaseUser(id, updates);
-      state.editingUser = null; showToast("User record updated in Firebase."); renderApp();
+      state.editingUser = null; showToast("User record updated successfully."); renderApp();
     } else if (action === "close-role-permissions-modal") { state.pendingRolePermissionsModal = null; renderApp(); }
     else if (action === "perm-modal-select-all" && state.pendingRolePermissionsModal) { const allOn = {}; for (const m of SITE4_PERMISSION_MODULES) allOn[m.key] = true; state.pendingRolePermissionsModal.permissions = allOn; renderApp(); }
     else if (action === "perm-modal-clear-all" && state.pendingRolePermissionsModal) { const allOff = {}; for (const m of SITE4_PERMISSION_MODULES) allOff[m.key] = false; state.pendingRolePermissionsModal.permissions = allOff; renderApp(); }
@@ -2487,13 +2469,13 @@ document.addEventListener("click", async (e) => {
       state.users = [created, ...state.users.filter((u) => u && u.id !== created.id)];
       saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
       state.pendingRolePermissionsModal = null; state.createUserMatchedRecord = null; state.resetCuFormOnRender = true;
-      showToast(`${draft.role === "manager" ? "Manager" : "Viewer"} ID ${draft.userId} created in Firebase.`); renderApp();
+      showToast(`${draft.role === "manager" ? "Manager" : "Viewer"} ID ${draft.userId} created successfully.`); renderApp();
     } else if (action === "ask-del-prop" && state.deletePropId) {
       const prop = state.workspace.properties.find((p) => p.id === state.deletePropId), flatCnt = state.workspace.flats.filter((f) => f.propertyId === state.deletePropId).length;
-      openDeleteConfirmModal({ kind: "property", title: "Delete Entire Property?", detail: "This will permanently cascade-delete the selected property, ALL flats inside it, ALL active & past renters, ALL bills/transactions, Unique IDs, Firebase docs, and Google Drive files.", propertyId: state.deletePropId, summaryRows: [{ label: "Property", value: prop?.name || state.deletePropId }, { label: "Included Units", value: `${flatCnt} Flats, All Renters, Bills & Drive Files`, highlight: true }] });
+      openDeleteConfirmModal({ kind: "property", title: "Delete Entire Property?", detail: "This will permanently cascade-delete the selected property, ALL flats inside it, ALL active & past renters, ALL bills/transactions, Unique IDs, account records, and uploaded files.", propertyId: state.deletePropId, summaryRows: [{ label: "Property", value: prop?.name || state.deletePropId }, { label: "Included Units", value: `${flatCnt} Flats, All Renters, Bills & Uploaded Files`, highlight: true }] });
     } else if (action === "ask-del-flat" && state.deleteFlatId) {
       const flat = state.workspace.flats.find((f) => f.id === state.deleteFlatId), prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
-      openDeleteConfirmModal({ kind: "flat", title: "Delete Single Flat?", detail: "This will permanently cascade-delete the selected flat unit, ALL active & past renters associated with it, their Unique IDs, bills, Firebase docs, and Google Drive files.", flatId: state.deleteFlatId, summaryRows: [{ label: "Flat Unit", value: [prop?.name, flat?.flatName].filter(Boolean).join(" — ") || state.deleteFlatId }, { label: "Current Tenant", value: flat?.renterName || "Vacant" }] });
+      openDeleteConfirmModal({ kind: "flat", title: "Delete Single Flat?", detail: "This will permanently cascade-delete the selected flat unit, ALL active & past renters associated with it, their Unique IDs, bills, account records, and uploaded files.", flatId: state.deleteFlatId, summaryRows: [{ label: "Flat Unit", value: [prop?.name, flat?.flatName].filter(Boolean).join(" — ") || state.deleteFlatId }, { label: "Current Tenant", value: flat?.renterName || "Vacant" }] });
     } else if (action === "receipt-whatsapp" && state.receiptBill) {
       const b = getImmutableReceiptData(state.receiptBill), nextMap = {};
       for (const item of buildReceiptWhatsAppItems(b)) nextMap[item.key] = state.receiptWhatsAppSelected[item.key] !== false;
@@ -2920,7 +2902,7 @@ document.addEventListener("change", async (e) => {
     try {
       const uploaded = await uploadPhotoToGoogleDrive({ file, category: "utr_proof", label: file.name });
       const proofUrl = uploaded.directUrl || uploaded.fileUrl || "";
-      if (proofUrl) { state.adminPanel.utrDraftProofUrl = proofUrl; state.adminPanel.utrDraftProofFileId = uploaded.fileId || extractGoogleDriveFileId(proofUrl) || ""; state.adminPanel.utrDraftProofName = file.name; showToast("UTR proof uploaded to Drive."); }
+      if (proofUrl) { state.adminPanel.utrDraftProofUrl = proofUrl; state.adminPanel.utrDraftProofFileId = uploaded.fileId || extractGoogleDriveFileId(proofUrl) || ""; state.adminPanel.utrDraftProofName = file.name; showToast("UTR proof uploaded successfully."); }
       else showToast(uploaded.error || "Unable to upload UTR proof image.");
     } finally { state.adminPanel.utrUploadBusy = false; el.value = ""; renderApp(); }
     return;
@@ -2930,7 +2912,7 @@ document.addEventListener("change", async (e) => {
     try {
       const uploaded = await uploadPhotoToGoogleDrive({ file, category: "ticket_issue", label: file.name });
       const photoUrl = uploaded.directUrl || uploaded.fileUrl || "";
-      if (photoUrl) { state.adminPanel.ticketDraftPhotoUrl = photoUrl; state.adminPanel.ticketDraftPhotoFileId = uploaded.fileId || extractGoogleDriveFileId(photoUrl) || ""; state.adminPanel.ticketDraftPhotoName = file.name; showToast("Ticket issue photo uploaded to Drive."); }
+      if (photoUrl) { state.adminPanel.ticketDraftPhotoUrl = photoUrl; state.adminPanel.ticketDraftPhotoFileId = uploaded.fileId || extractGoogleDriveFileId(photoUrl) || ""; state.adminPanel.ticketDraftPhotoName = file.name; showToast("Ticket issue photo uploaded successfully."); }
       else showToast(uploaded.error || "Unable to upload issue photo.");
     } finally { state.adminPanel.ticketUploadBusy = false; el.value = ""; renderApp(); }
     return;
@@ -2968,7 +2950,7 @@ document.addEventListener("change", async (e) => {
     const updated = { ...ticket, status: nextStatus, updatedBy: state.session?.name || "Admin" };
     state.adminPanel.tickets = (state.adminPanel.tickets || []).map((t) => t.id === ticketStatusId ? updated : t);
     renderApp(); await saveFirebaseMaintenanceTicket(updated);
-    showToast(`Ticket status updated to ${nextStatus} in Firebase.`);
+    showToast(`Ticket status updated to ${nextStatus}.`);
     return;
   }
   if (el.hasAttribute("data-calc-month-part") && state.calcDraft) {
@@ -2998,14 +2980,14 @@ document.addEventListener("change", async (e) => {
       const isRolePerm = nextRole === "viewer" || nextRole === "manager";
       permHint.classList.toggle("hidden", !isRolePerm);
       const spanEl = permHint.querySelector("span");
-      if (isRolePerm && spanEl) spanEl.innerHTML = `Clicking <strong>Create User ID in Firebase</strong> will open the <strong>Select Access Permissions</strong> popup so you can choose exact modules for this ${nextRole === "manager" ? "Manager" : "Viewer"} (Site 4).`;
+      if (isRolePerm && spanEl) spanEl.innerHTML = `Clicking <strong>Create User ID</strong> will open the <strong>Select Access Permissions</strong> popup so you can choose exact modules for this ${nextRole === "manager" ? "Manager" : "Viewer"} (Site 4).`;
     }
     if (typeof syncCreateUserRoleFieldsVisibility === "function") syncCreateUserRoleFieldsVisibility();
     return;
   }
   if (el.id === "kh-eu-role" && state.editingUser) {
     const nextRole = el.value || "renter";
-    state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value || state.editingUser.name, username: document.getElementById("kh-eu-username")?.value || state.editingUser.username, email: state.editingUser.email, role: nextRole, permissions: (nextRole === "viewer" || nextRole === "manager") ? normalizeRolePermissions(nextRole, state.editingUser.permissions, state.editingUser.allowedModules) : undefined };
+    state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value || state.editingUser.name, email: state.editingUser.email, role: nextRole, permissions: (nextRole === "viewer" || nextRole === "manager") ? normalizeRolePermissions(nextRole, state.editingUser.permissions, state.editingUser.allowedModules) : undefined };
     renderApp(); return;
   }
   const permModKey = el.getAttribute("data-perm-module");
@@ -3031,7 +3013,7 @@ document.addEventListener("change", async (e) => {
     const slotKey = meterUpload === "elec" || meterUpload === "electricity" ? "elec" : meterUpload === "png" ? "png" : "water";
     const prevFileId = String(state.calcDraft[`${slotKey}PhotoFileId`] || extractGoogleDriveFileId(state.calcDraft[`${slotKey}PhotoDriveLink`] || state.calcDraft[`${slotKey}Photo`]) || "");
     state.calcDraft.uploadingSlot = slotKey; renderApp();
-    showToast(`Uploading ${slotKey.toUpperCase()} meter photo to Google Drive...`);
+    showToast(`Uploading ${slotKey.toUpperCase()} meter photo...`);
     try {
       const uploaded = await uploadPhotoToGoogleDrive({ file, category: `${slotKey}_meter_proof`, label: `${flat?.flatName || "Flat"}_${state.calcDraft.billingMonthKey || getISTMonthKey()}_${slotKey}_meter` });
       if (!uploaded.ok) { showToast(uploaded.error || "Meter photo upload failed."); return; }
@@ -3039,7 +3021,7 @@ document.addEventListener("change", async (e) => {
       state.calcDraft[`${slotKey}Photo`] = dUrl; state.calcDraft[`${slotKey}PhotoDriveLink`] = fUrl; state.calcDraft[`${slotKey}PhotoFileId`] = fId; state.calcDraft[`${slotKey}PhotoFile`] = null;
       markCalcFieldTouched(`${slotKey}Photo`);
       if (prevFileId && prevFileId !== fId) deletePhotoFromGoogleDrive({ fileId: prevFileId }).catch(() => {});
-      showToast("Sub-Meter photo uploaded to Google Drive.");
+      showToast("Sub-Meter photo uploaded successfully.");
     } catch (err) { showToast(err instanceof Error ? err.message : "Meter photo upload failed."); }
     finally { if (state.calcDraft) state.calcDraft.uploadingSlot = ""; renderApp(); }
     return;
@@ -3048,7 +3030,7 @@ document.addEventListener("change", async (e) => {
     const file = el.files[0], flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
     const prevProofFileId = String(state.calcDraft.paymentProofFileId || extractGoogleDriveFileId(state.calcDraft.paymentProofDriveLink || state.calcDraft.paymentProofUrl) || "");
     state.calcDraft.uploadingSlot = "paymentProof"; renderApp();
-    showToast("Uploading payment proof to Google Drive...");
+    showToast("Uploading payment proof...");
     try {
       const uploaded = await uploadPhotoToGoogleDrive({ file, category: "payment_proof", label: `${flat?.flatName || "Flat"}_${state.calcDraft.billingMonthKey || getISTMonthKey()}_payment_proof` });
       if (!uploaded.ok) { showToast(uploaded.error || "Payment proof upload failed."); return; }
@@ -3056,7 +3038,7 @@ document.addEventListener("change", async (e) => {
       state.calcDraft.paymentProofUrl = dUrl; state.calcDraft.paymentProofDriveLink = fUrl; state.calcDraft.paymentProofFileId = fId;
       markCalcFieldTouched("paymentProofUrl");
       if (prevProofFileId && prevProofFileId !== fId) deletePhotoFromGoogleDrive({ fileId: prevProofFileId }).catch(() => {});
-      showToast("Payment proof uploaded to Google Drive.");
+      showToast("Payment proof uploaded successfully.");
     } catch (err) { showToast(err instanceof Error ? err.message : "Payment proof upload failed."); }
     finally { if (state.calcDraft) state.calcDraft.uploadingSlot = ""; renderApp(); }
     return;
@@ -3067,7 +3049,7 @@ document.addEventListener("change", async (e) => {
     const urlField = docUpload === "aadhaarFront" || docUpload === "aadhaarFrontUrl" ? "aadhaarFrontUrl" : docUpload === "aadhaarBack" || docUpload === "aadhaarBackUrl" ? "aadhaarBackUrl" : "renterPhotoUrl";
     const fileField = urlField === "aadhaarFrontUrl" ? "aadhaarFrontFile" : urlField === "aadhaarBackUrl" ? "aadhaarBackFile" : "renterPhotoFile";
     const slotName = urlField === "aadhaarFrontUrl" ? "aadhaarFront" : urlField === "aadhaarBackUrl" ? "aadhaarBack" : "renterPhoto";
-    showToast("Uploading KYC document to Google Drive...");
+    showToast("Uploading KYC document...");
     try {
       const uidPart = normalizeUniqueId(flat?.uniqueId || flat?.renterId || "") || flat?.flatName || "Renter";
       const uploaded = await uploadPhotoToGoogleDrive({ file, category: slotName, label: `${uidPart}_${slotName}` });
@@ -3082,7 +3064,7 @@ document.addEventListener("change", async (e) => {
         state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => (f.id === flat.id ? updatedFlat : f)) };
         saveWorkspaceSessionCache(state.workspace);
         state.lastSheetSyncMs = Date.now();
-        showToast("KYC document uploaded to Google Drive & link saved."); renderApp();
+        showToast("KYC document uploaded & saved successfully."); renderApp();
       }
     } catch (err) { showToast(err instanceof Error ? err.message : "Document upload failed."); }
     return;
@@ -3092,12 +3074,12 @@ document.addEventListener("change", async (e) => {
     const file = el.files[0], urlField = rhDocUpload === "aadhaarFront" ? "aadhaarFrontUrl" : rhDocUpload === "aadhaarBack" ? "aadhaarBackUrl" : "renterPhotoUrl";
     const uidPart = normalizeUniqueId(state.rhEditingDraft.uniqueId || state.rhEditingDraft.renterId || "") || state.rhEditingDraft.flatName || "RenterHistory";
     state.rhDocUploadingSlot = rhDocUpload; renderApp();
-    showToast("Uploading document to Google Drive...");
+    showToast("Uploading document...");
     try {
       const uploaded = await uploadPhotoToGoogleDrive({ file, category: rhDocUpload, label: `${uidPart}_${rhDocUpload}` });
       if (!uploaded.ok) { showToast(uploaded.error || "Document upload failed."); return; }
       if (state.rhEditingDraft) state.rhEditingDraft[urlField] = uploaded.directUrl || uploaded.fileUrl;
-      showToast("Document uploaded to Google Drive. Click Save Changes to persist.");
+      showToast("Document uploaded. Click Save Changes to persist.");
     } catch (err) { showToast(err instanceof Error ? err.message : "Document upload failed."); }
     finally { state.rhDocUploadingSlot = ""; renderApp(); }
     return;
@@ -3176,7 +3158,7 @@ document.addEventListener("submit", async (e) => {
         const saved = await createFirebaseNotification({ type: "broadcast", title, message, targetScope: meta.targetScope, targetLabel: meta.targetLabel, audienceGroup: meta.audienceGroup || "all", targetUserId: meta.targetUserId || "", priority, expireDays, scheduleDate: getISTDateString() });
         state.adminPanel.notifDraft = { title: "", message: "", target: "all_active", priority: "normal", expireDays: 0 };
         state.adminPanel.notifications = [saved, ...(state.adminPanel.notifications || []).filter((x) => x.id !== saved.id)];
-        showToast("Broadcast notification published live to Firebase.");
+        showToast("Broadcast notification published successfully.");
       } finally { state.adminPanel.notifPublishing = false; renderApp(); }
       return;
     }
@@ -3213,7 +3195,7 @@ document.addEventListener("submit", async (e) => {
         const updates = { title, message, targetScope: meta.targetScope, targetLabel: meta.targetLabel, audienceGroup: meta.audienceGroup || "all", targetUserId: meta.targetUserId || "", priority, edited: true, editedAtMs: Date.now() };
         await updateFirebaseNotification(em.id, updates);
         state.adminPanel.notifications = (state.adminPanel.notifications || []).map((x) => x.id === em.id ? { ...x, ...updates } : x);
-        state.adminPanel.notifEditModal = null; showToast("Notification updated live in Firebase.");
+        state.adminPanel.notifEditModal = null; showToast("Notification updated successfully.");
       } finally { if (state.adminPanel.notifEditModal) state.adminPanel.notifEditModal.submitting = false; renderApp(); }
       return;
     }
@@ -3283,7 +3265,7 @@ document.addEventListener("submit", async (e) => {
       const savedTicket = await saveFirebaseMaintenanceTicket({ id: `tkt_${Date.now()}`, uniqueId: selectedUid, propertyId: propMatch?.id || activeUser?.propertyId || "", propertyName: propMatch?.name || activeUser?.assignedProperty || "General", flatId: flatMatch?.id || activeUser?.flatId || "", flatName: flatMatch?.flatName || activeUser?.assignedFlat || "Unit", renterName: String(activeUser?.name || activeUser?.username || selectedUid), category, title, description, priority, status: "Pending", photoUrl: state.adminPanel.ticketDraftPhotoUrl || "", photoFileId: state.adminPanel.ticketDraftPhotoFileId || "", assignedManagerId: "", assignedManagerName: "", resolutionNotes: "", repairCost: 0, paidBy: "Owner", expenseId: "", createdDate: getISTDateString(), createdAtMs: Date.now(), updatedBy: state.session?.name || "Admin" });
       state.adminPanel.tickets = [savedTicket, ...(state.adminPanel.tickets || []).filter((t) => t.id !== savedTicket.id)];
       state.adminPanel.ticketDraftPhotoUrl = ""; state.adminPanel.ticketDraftPhotoFileId = ""; state.adminPanel.ticketDraftPhotoName = ""; state.adminPanel.ticketCreateOpen = false;
-      renderApp(); showToast("Maintenance ticket created & synced live in Firebase.");
+      renderApp(); showToast("Maintenance ticket created & synced successfully.");
       return;
     }
     if (form.id === "kh-ap-ticket-resolve-form" && state.adminPanel.ticketResolveModal) {
@@ -3301,7 +3283,7 @@ document.addEventListener("submit", async (e) => {
           const resolvedTicket = { ...ticket, status: "Resolved", resolutionNotes: notes, repairCost: cost, paidBy, expenseId, resolvedAt: getISTIsoTimestamp(), resolvedAtMs: Date.now(), resolvedBy: state.session?.name || "Admin", updatedBy: state.session?.name || "Admin" };
           await saveFirebaseMaintenanceTicket(resolvedTicket);
           state.adminPanel.tickets = (state.adminPanel.tickets || []).map((t) => t.id === resolvedTicket.id ? resolvedTicket : t);
-          showToast(paidBy === "Owner" && cost > 0 ? `Ticket resolved! ₹${formatINR(cost)} owner repair cost logged to Expenses & Loss.` : "Ticket marked Resolved in Firebase.");
+          showToast(paidBy === "Owner" && cost > 0 ? `Ticket resolved! ₹${formatINR(cost)} owner repair cost logged to Expenses & Loss.` : "Ticket marked Resolved successfully.");
         }
         state.adminPanel.ticketResolveModal = null;
       } finally { if (state.adminPanel.ticketResolveModal) state.adminPanel.ticketResolveModal.submitting = false; renderApp(); }
@@ -3333,8 +3315,8 @@ document.addEventListener("submit", async (e) => {
         if (res.ok) {
           const returnedList = extractContactSettingsArray(res.data);
           if (returnedList.length > 0) { state.adminPanel.contactSettings = returnedList; saveLocalFallback(STORAGE_KEYS.LOCAL_CONTACT_SETTINGS, returnedList); syncContactDraftForScope(scopeKey); }
-          showToast("Contact information saved to Google Sheets.");
-        } else showToast(res.error || "Saved locally; check Google Apps Script deployment.");
+          showToast("Contact information saved successfully.");
+        } else showToast(res.error || "Saved locally. Please try syncing again.");
       } finally { state.adminPanel.contactSaving = false; renderApp(); }
       return;
     }
@@ -3367,7 +3349,7 @@ document.addEventListener("submit", async (e) => {
           return;
         }
         const t = computeDraftTotals(d);
-        const billRecord = createImmutableBillSnapshot({ id: `bill_${Date.now()}`, flatId: flat.id, propertyId: prop.id, propertyName: prop.name, flatName: flat.flatName, renterId: flat.renterId || flat.uniqueId || "VACANT", renterName: flat.renterName || "Vacant Unit", billingMonth: d.billingMonth || formatMonthLabel(d.billingMonthKey), billingMonthKey: d.billingMonthKey, billingDate: d.billingDate || getISTDateString(), baseRent: Number(d.baseRent) || 0, electricity: { prevReading: Number(d.elecPrev) || 0, currentReading: Number(d.elecCurr) || 0, units: t.electricity.units, ratePerUnit: Number(d.elecRate) || 0, additionalCharge: Number(d.elecAdd) || 0, charge: t.electricity.charge, photoUrl: d.elecPhoto || "", driveLink: d.elecPhotoDriveLink || d.elecPhoto || "" }, pngGas: { prevReading: Number(d.pngPrev) || 0, currentReading: Number(d.pngCurr) || 0, units: t.pngGas.units, ratePerUnit: Number(d.pngRate) || 0, additionalCharge: Number(d.pngAdd) || 0, charge: t.pngGas.charge, photoUrl: d.pngPhoto || "", driveLink: d.pngPhotoDriveLink || d.pngPhoto || "" }, water: { prevReading: Number(d.waterPrev) || 0, currentReading: Number(d.waterCurr) || 0, units: t.water.units, ratePerUnit: Number(d.waterRate) || 0, additionalCharge: Number(d.waterAdd) || 0, charge: t.water.charge, photoUrl: d.waterPhoto || "", driveLink: d.waterPhotoDriveLink || d.waterPhoto || "" }, paymentProofUrl: d.paymentProofUrl || "", paymentProofDriveLink: d.paymentProofDriveLink || d.paymentProofUrl || "", customChargeName: d.customChargeName || "", customChargeType: d.customChargeType || "add", customChargeAmount: Number(d.customChargeAmount) || 0, lateFeeAmount: Number(d.lateFeeAmount) || 0, netAdditional: t.netAdditional, carryForwardAmount: Math.abs(roundMoney(Number(d.carryAmount) || 0)), carryForwardType: d.carryType || "pending_due", grandTotalBilled: t.grandTotalBilled, totalAmountPaid: Math.max(0, roundMoney(Number(d.totalPaid) || 0)), paymentDate: String(d.paymentDate || "").trim(), paymentMode: String(d.paymentMode || "").trim(), installments: d.installments || [], closingBalance: t.closingBalance, status: t.status, notes: d.notes || "", upiId: prop.upiId, upiDisplayName: prop.upiDisplayName, ownerPhone: prop.ownerPhone, createdAtMs: Date.now(), locked: true });
+        const billRecord = createImmutableBillSnapshot({ id: `bill_${Date.now()}`, flatId: flat.id, propertyId: prop.id, propertyName: prop.name, flatName: flat.flatName, uniqueId: flat.uniqueId || flat.renterId || "", renterId: flat.renterId || flat.uniqueId || "VACANT", renterName: flat.renterName || "Vacant Unit", billingMonth: d.billingMonth || formatMonthLabel(d.billingMonthKey), billingMonthKey: d.billingMonthKey, billingDate: d.billingDate || getISTDateString(), baseRent: Number(d.baseRent) || 0, electricity: { prevReading: Number(d.elecPrev) || 0, currentReading: Number(d.elecCurr) || 0, units: t.electricity.units, ratePerUnit: Number(d.elecRate) || 0, additionalCharge: Number(d.elecAdd) || 0, charge: t.electricity.charge, photoUrl: d.elecPhoto || "", driveLink: d.elecPhotoDriveLink || d.elecPhoto || "" }, pngGas: { prevReading: Number(d.pngPrev) || 0, currentReading: Number(d.pngCurr) || 0, units: t.pngGas.units, ratePerUnit: Number(d.pngRate) || 0, additionalCharge: Number(d.pngAdd) || 0, charge: t.pngGas.charge, photoUrl: d.pngPhoto || "", driveLink: d.pngPhotoDriveLink || d.pngPhoto || "" }, water: { prevReading: Number(d.waterPrev) || 0, currentReading: Number(d.waterCurr) || 0, units: t.water.units, ratePerUnit: Number(d.waterRate) || 0, additionalCharge: Number(d.waterAdd) || 0, charge: t.water.charge, photoUrl: d.waterPhoto || "", driveLink: d.waterPhotoDriveLink || d.waterPhoto || "" }, paymentProofUrl: d.paymentProofUrl || "", paymentProofDriveLink: d.paymentProofDriveLink || d.paymentProofUrl || "", customChargeName: d.customChargeName || "", customChargeType: d.customChargeType || "add", customChargeAmount: Number(d.customChargeAmount) || 0, lateFeeAmount: Number(d.lateFeeAmount) || 0, netAdditional: t.netAdditional, carryForwardAmount: Math.abs(roundMoney(Number(d.carryAmount) || 0)), carryForwardType: d.carryType || "pending_due", grandTotalBilled: t.grandTotalBilled, totalAmountPaid: Math.max(0, roundMoney(Number(d.totalPaid) || 0)), paymentDate: String(d.paymentDate || "").trim(), paymentMode: String(d.paymentMode || "").trim(), installments: d.installments || [], closingBalance: t.closingBalance, status: t.status, notes: d.notes || "", upiId: prop.upiId, upiDisplayName: prop.upiDisplayName, ownerPhone: prop.ownerPhone, createdAtMs: Date.now(), locked: true });
         const updatedFlat = { ...flat, lastElectricityReading: Math.max(Number(flat.lastElectricityReading) || 0, billRecord.electricity.currentReading), lastPngReading: Math.max(Number(flat.lastPngReading) || 0, billRecord.pngGas.currentReading), lastWaterReading: Math.max(Number(flat.lastWaterReading) || 0, billRecord.water.currentReading), lastReadingMonth: billRecord.billingMonth };
         await submitFormDataToAppsScript(buildBillFormData({ bill: billRecord, flat: updatedFlat }));
         form.reset();
@@ -3655,12 +3637,12 @@ archivedHistory: archived,
 flat: draftFlat,
 });
 if (!scriptRes.ok) {
-throw new Error(scriptRes.error || "Failed to save renter to Google Sheets.");
+throw new Error(scriptRes.error || "Failed to save renter. Please try again.");
 }
 const rawReturnedUid = scriptRes.data?.uniqueId ?? scriptRes.raw?.uniqueId ?? cleanedUid;
 const assignedUid = normalizeUniqueId(rawReturnedUid) || String(rawReturnedUid || "").trim();
 if (!assignedUid) {
-throw new Error("Apps Script did not return an auto-generated Unique ID. Please deploy the updated Code.gs and try again.");
+throw new Error("Unable to generate a Unique ID. Please try again.");
 }
 const updatedFlat = {
 ...draftFlat,
@@ -3780,7 +3762,7 @@ addReturnSync?.userId
 : `Saved successfully — Renter ${name} (Unique ID: ${assignedUid}) assigned to ${updatedFlat.flatName}.`
 );
 } catch (err) {
-showToast(err instanceof Error ? err.message : "Failed to save renter to Google Sheets.");
+showToast(err instanceof Error ? err.message : "Failed to save renter. Please try again.");
 } finally {
 state.submittingRenter = false;
 updateUniqueIdUI();
@@ -4110,10 +4092,10 @@ try {
 const res = await callAppsScript("save_fd_entry", { entry: fdPayload });
 if (res.ok && res.data) {
 applyLandFdDataToState(res.data);
-showToast("FD / Portfolio entry saved to Google Sheet FD_Portfolio.");
+showToast("FD / Portfolio entry saved successfully.");
 } else {
 state.landFd.fdPortfolio = [fdPayload, ...state.landFd.fdPortfolio.filter((e) => e.id !== fdPayload.id)];
-showToast(res.error || "Saved locally; check Apps Script Web App deployment.");
+showToast(res.error || "Saved locally. Please try syncing again.");
 }
 state.landFd.editingFdId = "";
 state.landFd.fdDraft = createDefaultFdDraft(sourcePlace);
@@ -4127,13 +4109,11 @@ return;
 if (form.id === "kh-prof-personal-form" || form.id === "kh-prof-name-form") {
 if (state.profileEmailOtpSending) return;
 const name = (document.getElementById("kh-prof-name-input")?.value || "").trim();
-const usernameEl = document.getElementById("kh-prof-personal-username-input");
 const email = (document.getElementById("kh-prof-email-input")?.value || "").trim().toLowerCase();
 const mobileEl = document.getElementById("kh-prof-mobile-input");
 const mobile = mobileEl ? String(mobileEl.value || "").trim() : String(state.session?.mobile || "").trim();
 const validation = validatePersonalDetailsInput({
   name,
-  ...(usernameEl ? { username: String(usernameEl.value || "").trim().toLowerCase() } : {}),
   email,
   mobile,
 });
@@ -4146,7 +4126,6 @@ return;
 const payload = {
 name: validation.cleaned.name,
 email: validation.cleaned.email,
-...(usernameEl ? { username: validation.cleaned.username } : {}),
 ...(mobileEl ? { mobile: validation.cleaned.mobile } : {}),
 };
 const currentSavedEmail =
@@ -4251,21 +4230,6 @@ renderApp();
 if (state.profileEmailOtp) state.profileEmailOtp.busy = false;
 state.profileFormError = "Unable to verify OTP right now. Please try again.";
 renderApp();
-}
-return;
-}
-if (form.id === "kh-prof-user-form") {
-const username = (document.getElementById("kh-prof-user-input")?.value || "").trim().toLowerCase();
-if (!username || /\s/.test(username)) { state.profileFormError = "Username cannot be empty or contain spaces."; renderApp(); return; }
-const submitBtn = form.querySelector('button[type="submit"]');
-if (submitBtn) submitBtn.disabled = true;
-try {
-const res = await handleUpdateAdminProfile({ username });
-if (!res.ok) { state.profileFormError = res.error; renderApp(); return; }
-if (typeof applyProfileBackNavigation === "function") applyProfileBackNavigation(state);
-renderApp();
-} finally {
-if (submitBtn) submitBtn.disabled = false;
 }
 return;
 }
@@ -4484,7 +4448,7 @@ state.users = [created, ...state.users.filter((u) => u && u.id !== created.id)];
 saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
 state.createUserMatchedRecord = null;
 state.resetCuFormOnRender = true;
-showToast(`User ID ${rawUserId}${normalizedUniqueId ? ` (Unique ID: ${normalizedUniqueId})` : ""} saved to Firebase Firestore.`);
+showToast(`User ID ${rawUserId}${normalizedUniqueId ? ` (Unique ID: ${normalizedUniqueId})` : ""} created successfully.`);
 renderApp();
 } finally {
 if (submitBtn) submitBtn.disabled = false;

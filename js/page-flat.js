@@ -1002,7 +1002,7 @@ function renderTabCalculation(property, flat, flatBills) {
                     ${
                       isSavedReceiptLocked
                         ? ""
-                        : `<button type="button" data-calc-photo-delete="${m.key}" data-testid="meter-photo-delete-${m.key}" ${isDeletingThis ? "disabled" : ""} title="Delete Photo Permanently from Google Drive" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2 py-1 text-[11px] font-semibold text-rose-200 cursor-pointer transition whitespace-nowrap disabled:opacity-60">
+                        : `<button type="button" data-calc-photo-delete="${m.key}" data-testid="meter-photo-delete-${m.key}" ${isDeletingThis ? "disabled" : ""} title="Delete Photo Permanently" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2 py-1 text-[11px] font-semibold text-rose-200 cursor-pointer transition whitespace-nowrap disabled:opacity-60">
                             ${iconHtml(isDeletingThis ? "loader-2" : "trash-2", `h-3 w-3 ${isDeletingThis ? "animate-spin" : ""}`)}
                             <span>${isDeletingThis ? "Deleting..." : "Delete Photo"}</span>
                           </button>`
@@ -1125,12 +1125,12 @@ function renderTabCalculation(property, flat, flatBills) {
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5">
             <label class="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-white transition ${isSavedReceiptLocked || d.uploadingSlot === "paymentProof" || d.deletingSlot === "paymentProof" ? "opacity-50 pointer-events-none cursor-not-allowed" : "cursor-pointer"}">
               ${iconHtml(d.uploadingSlot === "paymentProof" ? "loader-2" : "upload", `h-3.5 w-3.5 ${d.uploadingSlot === "paymentProof" ? "animate-spin" : ""}`)}
-              <span>${d.uploadingSlot === "paymentProof" ? "Uploading Payment Proof to Drive..." : d.paymentProofUrl ? "Replace Proof" : "Upload Payment Proof (Google Drive)"}</span>
+              <span>${d.uploadingSlot === "paymentProof" ? "Uploading Payment Proof..." : d.paymentProofUrl ? "Replace Proof" : "Upload Payment Proof"}</span>
               <input type="file" accept="image/*" class="hidden" data-payment-proof-upload="true" data-testid="payment-proof-upload-input" ${isSavedReceiptLocked || d.uploadingSlot === "paymentProof" || d.deletingSlot === "paymentProof" ? "disabled" : ""} />
             </label>
             ${(() => {
               const displayProofPhoto = d.paymentProofUrl ? (resolveRenterAvatarUrl(d.paymentProofUrl) || d.paymentProofUrl) : "";
-              if (!displayProofPhoto) return `<span class="text-[11px] text-slate-400">Uploaded strictly to Google Drive</span>`;
+              if (!displayProofPhoto) return `<span class="text-[11px] text-slate-400">No proof uploaded</span>`;
               const isDeletingProof = d.deletingSlot === "paymentProof";
               return `<div class="flex flex-wrap items-center gap-2" data-testid="payment-proof-actions">
                 <button type="button" data-zoom-url="${esc(displayProofPhoto)}" data-zoom-title="Payment Proof" data-testid="payment-proof-zoom-thumb" title="Click Photo to Zoom" class="relative h-9 w-12 shrink-0 rounded-md overflow-hidden border border-white/30 group cursor-pointer">
@@ -1144,7 +1144,7 @@ function renderTabCalculation(property, flat, flatBills) {
                 ${
                   isSavedReceiptLocked
                     ? ""
-                    : `<button type="button" data-calc-photo-delete="paymentProof" data-testid="payment-proof-delete-btn" ${isDeletingProof ? "disabled" : ""} title="Delete Photo Permanently from Google Drive" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-200 cursor-pointer transition whitespace-nowrap disabled:opacity-60">
+                    : `<button type="button" data-calc-photo-delete="paymentProof" data-testid="payment-proof-delete-btn" ${isDeletingProof ? "disabled" : ""} title="Delete Photo Permanently" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-200 cursor-pointer transition whitespace-nowrap disabled:opacity-60">
                         ${iconHtml(isDeletingProof ? "loader-2" : "trash-2", `h-3 w-3 ${isDeletingProof ? "animate-spin" : ""}`)}
                         <span>${isDeletingProof ? "Deleting..." : "Delete Photo"}</span>
                       </button>`
@@ -1821,7 +1821,7 @@ function renderTabProfile(property, flat) {
             <h3 class="text-sm font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">${iconHtml("shield-check", "h-4 w-4")}<span>2. Renter &amp; Aadhaar Documents</span></h3>
             <button type="button" data-action="sync-drive-now" ${state.driveMonitorScanning ? "disabled" : ""} data-testid="profile-sync-drive-btn" class="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 px-2.5 py-1 text-[11px] font-bold text-amber-200 transition cursor-pointer">
               ${iconHtml("refresh-cw", `h-3 w-3 ${state.driveMonitorScanning ? "animate-spin" : ""}`)}
-              <span>${state.driveMonitorScanning ? "Syncing..." : "Sync Drive"}</span>
+              <span>${state.driveMonitorScanning ? "Syncing..." : "Sync Docs"}</span>
             </button>
           </div>
           <div data-testid="aadhaar-status-indicator" class="rounded-xl border px-3.5 py-2.5 flex items-center justify-between text-xs ${
@@ -1854,7 +1854,7 @@ function renderTabProfile(property, flat) {
                       <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0">
                           <div class="text-xs font-bold text-white truncate">${esc(card.label)}</div>
-                          <p class="text-[11px] text-slate-400 mt-0.5">${displayImgUrl ? "Click Photo to Zoom" : "Upload to Google Drive"}</p>
+                          <p class="text-[11px] text-slate-400 mt-0.5">${displayImgUrl ? "Click Photo to Zoom" : "Upload Photo"}</p>
                         </div>
                         ${
                           !displayImgUrl
@@ -1895,7 +1895,7 @@ function renderTabProfile(property, flat) {
               <span class="font-semibold text-white">KYC Isolation Status</span>
               <span class="font-mono text-amber-300">${uploadedCount}/3 Uploaded</span>
             </div>
-            <p class="text-[11px] leading-relaxed text-slate-400">Uploaded renter photos and Aadhaar scans are stored in Google Drive via Apps Script and automatically synced to Firebase Firestore.</p>
+            <p class="text-[11px] leading-relaxed text-slate-400">Uploaded renter photos and Aadhaar scans are stored securely and automatically synced across your workspace.</p>
           </div>
         </div>
         <div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-2.5">
@@ -3151,7 +3151,7 @@ window.renderPageMainContent = function renderFlatPageContent() {
           ${iconHtml(state.sheetsSyncInFlight ? "loader-2" : "door-open", `h-6 w-6 ${state.sheetsSyncInFlight ? "animate-spin" : ""}`)}
         </div>
         <h2 class="text-lg font-extrabold">${state.sheetsSyncInFlight ? "Loading Flat Workspace..." : "Flat Not Found"}</h2>
-        <p class="text-xs text-slate-400 max-w-sm">${state.sheetsSyncInFlight ? "Syncing live property and flat records from Google Sheets..." : "This flat could not be found or may have been deleted."}</p>
+        <p class="text-xs text-slate-400 max-w-sm">${state.sheetsSyncInFlight ? "Syncing live property and flat records..." : "This flat could not be found or may have been deleted."}</p>
         <button type="button" data-action="back-to-flats" class="inline-flex items-center gap-2 rounded-xl bg-[#007BFF] hover:bg-blue-600 px-5 py-2.5 text-sm font-bold text-white cursor-pointer">
           ${iconHtml("arrow-left", "h-4 w-4")}
           <span>Back to Flats</span>

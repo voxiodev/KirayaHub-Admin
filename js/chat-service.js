@@ -1113,7 +1113,7 @@ function renderPrivateChatDirectoryListHtml(filteredContacts, totalCount, query)
           ${iconHtml("users", "h-5 w-5")}
         </div>
         <p class="text-sm font-bold text-slate-800">${query ? "No matching active users" : "No active registered users"}</p>
-        <p class="text-xs text-slate-500 mt-1">${query ? `No active user matches "${esc(query)}".` : "Active registered Renters, Managers, Viewers & Admins from Firebase appear here."}</p>
+        <p class="text-xs text-slate-500 mt-1">${query ? `No active user matches "${esc(query)}".` : "Active registered Renters, Managers, Viewers & Admins appear here."}</p>
       </div>`;
   }
   return filteredContacts

@@ -794,7 +794,7 @@ function renderFixedDepositTabHtml(properties, bills) {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
             <div>
               <h3 class="text-sm sm:text-base font-extrabold text-slate-900">${lfd.editingFdId ? "Edit Portfolio Usage / Saving (FD) Entry" : "Add Portfolio Usage / Saving (FD) Entry"}</h3>
-              <p class="text-xs text-slate-500">Saved directly to dedicated columns in Google Sheet <span class="font-mono font-bold text-slate-700">FD_Portfolio</span></p>
+              <p class="text-xs text-slate-500">Saved securely to your FD &amp; Portfolio ledger</p>
             </div>
             ${lfd.editingFdId ? `<button type="button" data-lfd-action="reset-fd-edit" class="h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer">Cancel Edit</button>` : ""}
           </div>
@@ -893,7 +893,7 @@ function renderFixedDepositTabHtml(properties, bills) {
                   })
                   .join("")}
               </div>`
-            : `<div class="kh-lfd-card rounded-2xl p-8 text-center text-xs text-slate-500">No FD or portfolio records found in Google Sheets for this filter.</div>`
+            : `<div class="kh-lfd-card rounded-2xl p-8 text-center text-xs text-slate-500">No FD or portfolio records found for this filter.</div>`
         }
       </div>`;
   } else {
@@ -915,7 +915,7 @@ function renderFixedDepositTabHtml(properties, bills) {
           <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
             <div>
               <h4 class="text-sm font-extrabold text-slate-900">5-Year Cashflow &amp; TDS Projection Schedule</h4>
-              <p class="text-[11px] text-slate-500">Based on all active Saving / Fixed Deposit (FD) entries in Google Sheets</p>
+              <p class="text-[11px] text-slate-500">Based on all active Saving / Fixed Deposit (FD) entries</p>
             </div>
             <div class="flex items-center gap-2 text-xs">
               <label for="kh-fd-tds-threshold" class="font-bold text-slate-600">TDS Threshold:</label>

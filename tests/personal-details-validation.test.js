@@ -133,12 +133,22 @@ test("Personal Details form marks Email ID as Important & Required and renders 6
   assert.match(otpHtml, /id="kh-prof-resend-otp-btn"/);
 
   const hubHelper = loadProfileHelpers({
-    session: { id: "u1", username: "owner", name: "Owner", role: "admin" },
+    session: { id: "u1", username: "owner", name: "Owner", email: "owner@example.com", role: "admin" },
     users: [],
     profileSubPage: null,
   });
   const hubHtml = hubHelper.renderInlineProfileSection();
-  assert.match(hubHtml, /data-testid="profile-menu-item-changeUsername"/);
+  assert.doesNotMatch(hubHtml, /profile-menu-item-changeUsername|Change Username/i);
+  assert.doesNotMatch(hubHtml, /@owner/);
+  assert.match(hubHtml, /owner@example\.com/);
+
+  const removedSubHelper = loadProfileHelpers({
+    session: { id: "u1", username: "owner", name: "Owner", email: "owner@example.com", role: "admin" },
+    users: [],
+    profileSubPage: "changeUsername",
+  });
+  const removedSubHtml = removedSubHelper.renderInlineProfileSection();
+  assert.doesNotMatch(removedSubHtml, /id="kh-prof-user-form"|id="kh-prof-user-input"|Save Username/i);
 });
 
 test("sendProfileEmailVerificationOtp and verifyProfileEmailVerificationOtp store 6-digit OTP, POST to Apps Script, verify, and delete OTP", async () => {
@@ -448,5 +458,82 @@ test("Change Password fields render eye toggle buttons and toggle between passwo
   assert.match(btn2.innerHTML, /data-icon="eye-off"/);
 });
 
+test("renderEditUserModal removes Username input while keeping User ID, Role, Full Name, and readonly Email", () => {
+  const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
+  const ctx = vm.createContext({
+    window: {},
+    document: { getElementById: () => null },
+    state: {
+      editingUser: {
+        id: "usr_1",
+        userId: "MGR-1001",
+        name: "Rohan Das",
+        username: "rohan.mgr",
+        email: "rohan@example.com",
+        role: "manager",
+      },
+    },
+    esc: (v) => String(v ?? ""),
+    iconHtml: (name) => `<svg data-icon="${name}"></svg>`,
+    getResolvedTheme: () => "dark",
+    getWorkspaceProps: () => [],
+    getWorkspaceFlats: () => [],
+    normalizeRolePermissions: () => ({}),
+    buildDefaultRolePermissions: () => ({}),
+    SITE4_PERMISSION_MODULES: [],
+    console,
+  });
+  vm.runInContext(code, ctx);
+  const modalHtml = ctx.renderEditUserModal();
+  assert.doesNotMatch(modalHtml, /kh-eu-username|edit-user-username|<label[^>]*>\s*Username\s*<\/label>/i);
+  assert.match(modalHtml, /id="kh-eu-userid"/);
+  assert.match(modalHtml, /id="kh-eu-role"/);
+  assert.match(modalHtml, /id="kh-eu-name"/);
+  assert.match(modalHtml, /id="kh-eu-email"[\s\S]*?readonly/);
+});
 
-
+test("Register User cards display only Email ID without @username", () => {
+  const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
+  const ctx = vm.createContext({
+    window: {},
+    document: { getElementById: () => null },
+    state: {
+      session: { id: "adm_1", username: "owner", email: "owner@example.com", role: "admin" },
+      users: [
+        {
+          id: "adm_1",
+          userId: "ADM-1001",
+          name: "Owner",
+          username: "owner",
+          email: "owner@example.com",
+          role: "admin",
+          isBlocked: false,
+        },
+        {
+          id: "adm_2",
+          userId: "ADM-1002",
+          name: "No Email Admin",
+          username: "noemail.admin",
+          email: "",
+          role: "admin",
+          isBlocked: false,
+        },
+      ],
+      registerRoleFilter: "admin",
+      registerUserSearch: "",
+      workspace: { properties: [], flats: [] },
+    },
+    esc: (v) => String(v ?? ""),
+    iconHtml: (name) => `<svg data-icon="${name}"></svg>`,
+    isSameUserAccount: (s, u) => s && u && s.id === u.id,
+    sortPropertiesByName: () => [],
+    getWorkspaceProps: () => [],
+    getWorkspaceFlats: () => [],
+    SITE4_PERMISSION_MODULES: [],
+    console,
+  });
+  vm.runInContext(code, ctx);
+  const html = ctx.renderSettingsTabContent("registerUser", { fromProfile: true });
+  assert.doesNotMatch(html, /@owner|@noemail\.admin/);
+  assert.match(html, />owner@example\.com<\/div>/);
+});

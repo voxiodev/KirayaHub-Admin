@@ -4021,6 +4021,11 @@ html[data-theme="dark"] body[data-page="home"] {
 .kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-rv-header-unit {
   color: #ffffff !important;
 }
+.kh-receipt-sheet .kh-rv-unique-id-val,
+.kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-rv-unique-id-val,
+.kh-app-shell[data-theme="light"] .kh-receipt-sheet .kh-rv-unique-id-val {
+  color: #ff4d4d !important;
+}
 .kh-receipt-sheet .kh-rv-body-wrap,
 .kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-rv-body-wrap {
   background: #edf4f5 !important;
@@ -4568,21 +4573,63 @@ html[data-theme="dark"] body[data-page="home"] {
 }
 .kh-receipt-sheet .kh-rv-note-bar,
 .kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-rv-note-bar {
-  text-align: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 3px;
+  text-align: left;
   font-size: 11px;
   line-height: 1.45;
   color: #475569 !important;
-  padding: 2px 8px 0;
+  padding: 4px 8px 2px;
 }
 .kh-receipt-sheet .kh-rv-note-bar > div:first-child,
 .kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-rv-note-bar > div:first-child,
 .kh-app-shell[data-theme="light"] .kh-receipt-sheet .kh-rv-note-bar > div:first-child {
+  grid-column: 1;
+  grid-row: 1;
   color: #b91c1c !important;
+}
+.kh-receipt-sheet .kh-rv-note-bar > div:nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+}
+.kh-receipt-sheet .kh-rv-note-bar > .kh-rv-profile-qr-wrap {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.kh-receipt-sheet .kh-rv-profile-qr-frame {
+  padding: 3px;
+  border-radius: 8px;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  line-height: 0;
+}
+.kh-receipt-sheet .kh-rv-profile-qr-label,
+.kh-app-shell[data-theme="dark"] .kh-receipt-sheet .kh-rv-profile-qr-label,
+.kh-app-shell[data-theme="light"] .kh-receipt-sheet .kh-rv-profile-qr-label {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #0f172a !important;
+  white-space: nowrap;
 }
 .kh-receipt-sheet.kh-wa-hide-notes .kh-rv-note-bar > div:first-child,
 .kh-app-shell[data-theme="dark"] .kh-receipt-sheet.kh-wa-hide-notes .kh-rv-note-bar > div:first-child,
 .kh-app-shell[data-theme="light"] .kh-receipt-sheet.kh-wa-hide-notes .kh-rv-note-bar > div:first-child {
   display: none !important;
+}
+.kh-receipt-sheet.kh-wa-hide-notes .kh-rv-note-bar > div:nth-child(2) {
+  grid-row: 1 / span 2;
 }
 .kh-receipt-sheet .kh-rv-ticket-grid.kh-wa-single-col {
   grid-template-columns: minmax(0, 1fr) !important;
