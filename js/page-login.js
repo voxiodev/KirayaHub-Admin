@@ -157,8 +157,8 @@ function resetForgotPasswordState(prefillEmail = "") {
 
 function openForgotPasswordModal() {
   const prefill =
-    typeof isValidRecoveryEmail === "function" && isValidRecoveryEmail(state.loginUsername)
-      ? normalizeRecoveryEmail(state.loginUsername)
+    typeof isValidRecoveryEmail === "function" && isValidRecoveryEmail(state.loginEmail)
+      ? normalizeRecoveryEmail(state.loginEmail)
       : "";
   resetForgotPasswordState(prefill);
   state.loginForgotOpen = true;
@@ -492,18 +492,19 @@ function renderLoginScreen() {
           <!-- Sign-In Form -->
           <form id="kh-login-form" class="space-y-4" novalidate>
             <div>
-              <label for="kh-username" class="block text-[13px] font-semibold text-[#1D2625] mb-1.5">Email ID</label>
+              <label for="kh-login-email" class="block text-[13px] font-semibold text-[#1D2625] mb-1.5">Email ID</label>
               <div class="relative">
                 ${iconHtml("mail", "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-[17px] w-[17px] text-[#6B7774]")}
                 <input
-                  id="kh-username"
+                  id="kh-login-email"
                   name="email"
-                  type="email"
+                  type="text"
+                  inputmode="email"
                   autocomplete="email"
                   autocapitalize="none"
                   spellcheck="false"
                   placeholder="Enter your email ID"
-                  value="${esc(state.loginUsername)}"
+                  value="${esc(state.loginEmail)}"
                   ${state.loginVerifying ? "disabled" : ""}
                   class="kh-login-input w-full h-12 sm:h-11 rounded-[10px] pl-10 pr-4 text-[14.5px] sm:text-[14px] outline-none"
                 />
@@ -651,6 +652,7 @@ async function handleLogin(rawEmail, rawPassword, rememberOverride) {
 
   // 4. Create new sessionId and store in localStorage (Remember Me) or sessionStorage (current session only)
   const acc = evalResult.account;
+  const sessionIdentity = resolveAccountSessionIdentity(acc);
   const sessionId = khSingleDeviceSession.createSessionId();
   khSingleDeviceSession.saveLocalSessionId(sessionId, { remember: rememberSession });
   const deviceId = getOrCreateDeviceId();
@@ -658,7 +660,6 @@ async function handleLogin(rawEmail, rawPassword, rememberOverride) {
     id: acc.id,
     userId: acc.userId,
     name: acc.name,
-    username: acc.username,
     email: acc.email || "",
     mobile: acc.mobile || "",
     role: "admin",
@@ -673,14 +674,14 @@ async function handleLogin(rawEmail, rawPassword, rememberOverride) {
 
   // 5. Await Firebase activeSessionId write before attaching listener / entering app
   await khSingleDeviceSession.writeRemoteActiveSession(
-    acc.username,
+    sessionIdentity,
     sessionId,
     deviceId,
     navigator.userAgent.slice(0, 90)
   );
 
   // 6. Attach single-device listener only after Firebase write has completed
-  khSingleDeviceSession.attachListener(acc.username, sessionId, () => {
+  khSingleDeviceSession.attachListener(sessionIdentity, sessionId, () => {
     khSingleDeviceSession.cleanupLocalOnly();
   });
 
@@ -753,8 +754,8 @@ document.addEventListener("change", (e) => {
 document.addEventListener("input", (e) => {
   const el = e.target;
   if (!(el instanceof HTMLInputElement)) return;
-  if (el.id === "kh-username" || el.id === "kh-password") {
-    if (el.id === "kh-username") state.loginUsername = el.value;
+  if (el.id === "kh-login-email" || el.id === "kh-password") {
+    if (el.id === "kh-login-email") state.loginEmail = el.value;
     if (el.id === "kh-password") state.loginPassword = el.value;
     state.loginError = null;
     const errSlot = document.getElementById("kh-login-error-slot");
@@ -797,9 +798,9 @@ document.addEventListener("submit", async (e) => {
   if (form.id !== "kh-login-form") return;
   e.preventDefault();
   if (state.loginVerifying) return;
-  const domUser = document.getElementById("kh-username")?.value;
+  const domEmail = document.getElementById("kh-login-email")?.value;
   const domPass = document.getElementById("kh-password")?.value;
-  if (typeof domUser === "string") state.loginUsername = domUser;
+  if (typeof domEmail === "string") state.loginEmail = domEmail;
   if (typeof domPass === "string") state.loginPassword = domPass;
   const rememberEl = document.getElementById("kh-remember-session");
   if (rememberEl instanceof HTMLInputElement) {
@@ -807,7 +808,7 @@ document.addEventListener("submit", async (e) => {
   }
   state.loginVerifying = true;
   renderApp();
-  const res = await handleLogin(state.loginUsername, state.loginPassword, state.loginRememberSession);
+  const res = await handleLogin(state.loginEmail, state.loginPassword, state.loginRememberSession);
   if (!res.ok) {
     state.loginVerifying = false;
     state.loginError = res.error;
@@ -849,16 +850,19 @@ async function bootstrapLogin() {
 
   if (state.pendingBootSession) {
     const bootSess = state.pendingBootSession;
+    const bootIdentity = resolveAccountSessionIdentity(bootSess);
     await configureFirebaseSessionPersistence(Boolean(bootSess.rememberSession));
-    const [users, directMatch, authReloadRes, remoteActiveToken] = await Promise.all([
+    const [users, directMatches, authReloadRes, remoteActiveToken] = await Promise.all([
       fetchFirebaseUsers(state.users),
-      lookupFirebaseUserByUsername(bootSess.username).catch(() => null),
+      bootSess.email ? lookupFirebaseUserByEmail(bootSess.email).catch(() => []) : Promise.resolve([]),
       reloadFirebaseAuthAndVerifyToken(),
-      khSingleDeviceSession.fetchRemoteActiveSessionId(bootSess.username),
+      khSingleDeviceSession.fetchRemoteActiveSessionId(bootIdentity),
     ]);
     const mergedUsers = Array.isArray(users) ? [...users] : [];
-    if (directMatch && directMatch.id && !mergedUsers.some((u) => u && u.id === directMatch.id)) {
-      mergedUsers.push(directMatch);
+    for (const dm of Array.isArray(directMatches) ? directMatches : []) {
+      if (dm && dm.id && !mergedUsers.some((u) => u && u.id === dm.id)) {
+        mergedUsers.push(dm);
+      }
     }
     state.users = mergedUsers;
     const sessionCheck = verifySingleDeviceSessionOnLoad({

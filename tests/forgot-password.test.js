@@ -332,13 +332,15 @@ test("Full OTP send -> verify -> delete OTP -> 15-min reset_tokens doc -> Apps S
   });
 
   // Apps Script Link POST payload and URL format
+  const expectedResetLink = `https://voxiodev.github.io/KirayaHub-Forget-Password/?token=${verifyRes.token}&email=${encodeURIComponent("owner@gmail.com")}`;
+  assert.equal(verifyRes.link, expectedResetLink);
   assert.equal(fetchCalls.length, 2);
   assert.equal(fetchCalls[1].init.method, "POST");
   assert.equal(fetchCalls[1].init.mode, "no-cors");
   assert.deepEqual(fetchCalls[1].parsedBody, {
     type: "link",
     email: "owner@gmail.com",
-    link: `https://voxiodev.github.io/KirayaHub-Forget-Password/?token=${verifyRes.token}`,
+    link: expectedResetLink,
   });
 
   // Replay attempt with same OTP must fail since OTP was deleted
@@ -419,7 +421,7 @@ test("Apps Script Code_ec6f7155.gs doPost handles type: 'otp' and type: 'link' v
   assert.match(sentEmails[0].subject, /482910/);
   assert.match(sentEmails[0].htmlBody, /482910/);
 
-  const linkUrl = "https://voxiodev.github.io/KirayaHub-Forget-Password/?token=abc123def456";
+  const linkUrl = "https://voxiodev.github.io/KirayaHub-Forget-Password/?token=abc123def456&email=user%40gmail.com";
   const linkOut = gsCtx.doPost({
     postData: {
       type: "text/plain",
@@ -429,6 +431,34 @@ test("Apps Script Code_ec6f7155.gs doPost handles type: 'otp' and type: 'link' v
   assert.deepEqual(JSON.parse(linkOut.getContent()), { ok: true, type: "link", email: "user@gmail.com" });
   assert.equal(sentEmails.length, 2);
   assert.equal(sentEmails[1].to, "user@gmail.com");
-  assert.match(sentEmails[1].htmlBody, /KirayaHub-Forget-Password\/\?token=abc123def456/);
+  assert.match(sentEmails[1].body, /KirayaHub-Forget-Password\/\?token=abc123def456&email=user%40gmail\.com/);
+  assert.match(sentEmails[1].htmlBody, /KirayaHub-Forget-Password\/\?token=abc123def456&amp;email=user%40gmail\.com/);
+
+  // Even if caller passed bare Site 5 URL without query params, Apps Script appends ?email=<encoded>
+  const bareOut = gsCtx.doPost({
+    postData: {
+      type: "text/plain",
+      contents: JSON.stringify({
+        type: "link",
+        email: "Test+User@Gmail.com",
+        link: "https://voxiodev.github.io/KirayaHub-Forget-Password/",
+      }),
+    },
+  });
+  assert.deepEqual(JSON.parse(bareOut.getContent()), { ok: true, type: "link", email: "test+user@gmail.com" });
+  assert.equal(sentEmails.length, 3);
+  assert.match(sentEmails[2].body, /KirayaHub-Forget-Password\/\?email=test%2Buser%40gmail\.com/);
+});
+
+test("buildPasswordResetLink encodes email parameter cleanly with token or bare base URL", () => {
+  const ctx = loadRuntime();
+  assert.equal(
+    ctx.buildPasswordResetLink("tok_1", "https://voxiodev.github.io/KirayaHub-Forget-Password/", "User+1@Gmail.com"),
+    "https://voxiodev.github.io/KirayaHub-Forget-Password/?token=tok_1&email=user%2B1%40gmail.com"
+  );
+  assert.equal(
+    ctx.buildPasswordResetLink("", "https://your-site-5-url.com", "ranjanabhishek21104@gmail.com"),
+    "https://your-site-5-url.com/?email=ranjanabhishek21104%40gmail.com"
+  );
 });
 

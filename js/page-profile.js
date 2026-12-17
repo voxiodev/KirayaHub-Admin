@@ -59,14 +59,13 @@ function getProfileSubPageTitle(subPage) {
 
 function buildProfileIdentitySummary(session, adminAccount) {
   const name = String(adminAccount?.name || session?.name || "Admin").trim() || "Admin";
-  const username = String(adminAccount?.username || session?.username || "admin").trim() || "admin";
   const userId = String(adminAccount?.userId || session?.userId || "ADM-1001").trim() || "ADM-1001";
   const roleRaw = String(adminAccount?.role || session?.role || "admin").trim();
   const roleLabel = roleRaw ? roleRaw.charAt(0).toUpperCase() + roleRaw.slice(1).toLowerCase() : "Admin";
   const email = String(adminAccount?.email || session?.email || "").trim();
   const mobile = String(adminAccount?.mobile || session?.mobile || "").trim();
   const initials =
-    (name || username || "A")
+    (name || email || "A")
       .trim()
       .split(/\s+/)
       .filter(Boolean)
@@ -75,7 +74,6 @@ function buildProfileIdentitySummary(session, adminAccount) {
       .join("") || "A";
   return {
     name,
-    username,
     userId,
     roleLabel,
     email,
@@ -88,21 +86,16 @@ function buildProfileIdentitySummary(session, adminAccount) {
 
 function validatePersonalDetailsInput(raw = {}) {
   const name = String(raw.name || "").trim();
-  const hasUsername = Object.prototype.hasOwnProperty.call(raw, "username") && raw.username !== undefined;
-  const username = hasUsername ? String(raw.username || "").trim().toLowerCase() : "";
   const email = String(raw.email || "").trim().toLowerCase();
   const mobileRaw = String(raw.mobile || "").trim();
-  const draft = hasUsername ? { name, username, email, mobile: mobileRaw } : { name, email, mobile: mobileRaw };
+  const draft = { name, email, mobile: mobileRaw };
   if (!name) {
     return { ok: false, error: "Please enter a valid display name.", draft };
-  }
-  if (hasUsername && (!username || /\s/.test(username))) {
-    return { ok: false, error: "Username cannot be empty or contain spaces.", draft };
   }
   if (!email) {
     return { ok: false, error: "Email ID is required. Please enter a valid Email ID.", draft };
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+  if (/\s/.test(email)) {
     return { ok: false, error: "Please enter a valid Email ID.", draft };
   }
   let cleanedMobile = "";
@@ -120,7 +113,7 @@ function validatePersonalDetailsInput(raw = {}) {
   }
   return {
     ok: true,
-    cleaned: hasUsername ? { name, username, email, mobile: cleanedMobile } : { name, email, mobile: cleanedMobile },
+    cleaned: { name, email, mobile: cleanedMobile },
     draft: { ...draft, mobile: cleanedMobile || mobileRaw },
   };
 }
@@ -196,8 +189,10 @@ function resolveCurrentSavedProfileEmail(session, users = []) {
       (u) =>
         u &&
         session &&
-        String(u.username || "").trim().toLowerCase() === String(session.username || "").trim().toLowerCase()
+        String(u.email || "").trim() &&
+        String(u.email || "").trim().toLowerCase() === String(session.email || "").trim().toLowerCase()
     ) ||
+    list.find((u) => u && session && isSameUserAccount(session, u)) ||
     null;
   return String(adminAccount?.email || session?.email || "").trim().toLowerCase();
 }
@@ -260,6 +255,8 @@ function applyCreateUserUniqueIdLookup(rawValue) {
   const statusEl = document.getElementById("kh-cu-uniqueid-status");
   const errEl = document.getElementById("kh-cu-error");
   const nameEl = document.getElementById("kh-cu-name");
+  const emailEl = document.getElementById("kh-cu-user");
+  const passEl = document.getElementById("kh-cu-pass");
   const propEl = document.getElementById("kh-cu-prop");
   const flatEl = document.getElementById("kh-cu-flat");
   const normalizedId = normalizeUniqueIdForAccount(rawValue);
@@ -282,9 +279,13 @@ function applyCreateUserUniqueIdLookup(rawValue) {
     aadhaar: String(evalRes.existingAccount.aadhaar || "").trim(),
     source: "activeAccount",
   } : null);
+  const mappedEmail = fillSource ? String(fillSource.uniqueId || normalizedId).trim() : "";
+  const mappedPass = fillSource ? (extractClean10DigitMobile(fillSource.mobile) || String(fillSource.mobile || "").trim()) : "";
   if (fillSource) {
     state.createUserMatchedRecord = fillSource;
+    if (emailEl && mappedEmail) emailEl.value = mappedEmail;
     if (nameEl && fillSource.name) nameEl.value = fillSource.name;
+    if (passEl && mappedPass) passEl.value = mappedPass;
     if (propEl && fillSource.propertyName) propEl.value = fillSource.propertyName;
     if (flatEl && fillSource.flatName) flatEl.value = fillSource.flatName;
   } else {
@@ -296,12 +297,14 @@ function applyCreateUserUniqueIdLookup(rawValue) {
     }
   } else if (evalRes.pastRecord) {
     const filledParts = [
+      mappedEmail ? "Email ID" : "",
       evalRes.pastRecord.name ? "Name" : "",
+      mappedPass ? "Password" : "",
       evalRes.pastRecord.propertyName ? "Property" : "",
       evalRes.pastRecord.flatName ? "Flat" : "",
     ].filter(Boolean);
     if (statusEl) {
-      statusEl.innerHTML = `<span class="text-emerald-300 font-semibold">Past record found — auto-filled ${esc(filledParts.join(", ") || "saved details")}.</span>`;
+      statusEl.innerHTML = `<span class="text-emerald-300 font-semibold">Record found — auto-filled ${esc(filledParts.join(", ") || "saved details")}.</span>`;
     }
     if (state.createUserError && /Unique ID/i.test(state.createUserError)) {
       state.createUserError = null;
@@ -750,7 +753,7 @@ function renderSettingsTabContent(tab, opts = {}) {
             </div>
           </div>
           <div><label class="block text-xs text-slate-300 mb-1">Full Name *</label><input id="kh-cu-name" type="text" required placeholder="e.g. Amit Verma" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white outline-none focus:border-[#007BFF]" /></div>
-          <div><label for="kh-cu-user" class="block text-xs text-slate-300 mb-1">Email ID *</label><input id="kh-cu-user" type="email" required autocomplete="email" placeholder="e.g. amit.301@gmail.com" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white outline-none focus:border-[#007BFF]" /></div>
+          <div><label for="kh-cu-user" class="block text-xs text-slate-300 mb-1">Email ID *</label><input id="kh-cu-user" type="text" inputmode="email" required autocomplete="email" placeholder="e.g. 115 or amit.301@gmail.com" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white outline-none focus:border-[#007BFF]" /></div>
           <div><label class="block text-xs text-slate-300 mb-1">Set Password *</label><input id="kh-cu-pass" type="text" required placeholder="Plain-text password (min 6 chars)" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 font-mono text-white outline-none focus:border-[#007BFF]" /></div>
           <div><label class="block text-xs text-slate-300 mb-1">Assign Role *</label><select id="kh-cu-role" data-testid="create-user-role-select" class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-white outline-none focus:border-[#007BFF]"><option value="admin"${cuRole === "admin" ? " selected" : ""}>Admin</option><option value="renter"${cuRole === "renter" ? " selected" : ""}>Renter</option><option value="viewer"${cuRole === "viewer" ? " selected" : ""}>Viewer</option><option value="manager"${cuRole === "manager" ? " selected" : ""}>Manager</option></select></div>
           <div id="kh-cu-perm-hint" data-testid="create-user-perm-hint" class="sm:col-span-2 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-200 flex items-center gap-2 ${isRolePermRole ? "" : "hidden"}">
@@ -780,13 +783,13 @@ function renderSettingsTabContent(tab, opts = {}) {
     const filtered = users.filter((u) => {
       if (rf === "blocked") { if (!u.isBlocked) return false; } else { if (u.isBlocked || u.role !== rf) return false; }
       if (!q) return true;
-      return [u.name, u.userId, u.username, u.uniqueId, u.renterId, u.aadhaar, u.mobile, u.assignedFlat, u.assignedProperty, ...(Array.isArray(u.activeFlats) ? u.activeFlats : [])].some((v) => String(v || "").toLowerCase().includes(q));
+      return [u.name, u.userId, u.email, u.uniqueId, u.renterId, u.aadhaar, u.mobile, u.assignedFlat, u.assignedProperty, ...(Array.isArray(u.activeFlats) ? u.activeFlats : [])].some((v) => String(v || "").toLowerCase().includes(q));
     });
     return `
       <div class="space-y-4">
         <div class="relative flex-1 min-w-0">
           ${iconHtml("search", "pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400")}
-          <input id="kh-reg-search" type="text" value="${esc(state.registerUserSearch)}" placeholder="Search by Name, User ID, Username, Unique ID, Mobile, Flat..." class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 pl-10 pr-4 text-sm text-white placeholder:text-slate-400 outline-none focus:border-[#007BFF]" />
+          <input id="kh-reg-search" type="text" value="${esc(state.registerUserSearch)}" placeholder="Search by Name, User ID, Email ID, Unique ID, Mobile, Flat..." class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 pl-10 pr-4 text-sm text-white placeholder:text-slate-400 outline-none focus:border-[#007BFF]" />
         </div>
         <div class="flex flex-wrap items-center gap-2">
           ${[["admin","Admin"],["renter","Renter"],["viewer","Viewer"],["manager","Manager"],["blocked","Blocked"]].map(([k, lbl]) => {
@@ -861,7 +864,7 @@ function renderInlineProfileSection() {
   if (!state.session) return "";
   const adminAccount =
     state.users.find((u) => u.id === state.session?.id) ||
-    state.users.find((u) => u.username.toLowerCase() === String(state.session?.username || "").toLowerCase()) ||
+    state.users.find((u) => isSameUserAccount(state.session, u)) ||
     null;
   const info = buildProfileIdentitySummary(state.session, adminAccount);
   const pwaInfo =
@@ -975,7 +978,7 @@ function renderInlineProfileSection() {
               <span>Email ID <span class="kh-prof-req-star" aria-hidden="true">*</span></span>
               <span class="kh-prof-imp-tag">Important</span>
             </label>
-            <input id="kh-prof-email-input" data-testid="profile-email-input" type="email" required aria-required="true" ${lockFields ? "readonly" : ""} value="${esc(draft.email)}" placeholder="Enter your Email ID (e.g. name@gmail.com)" class="kh-prof-important-input w-full h-11 rounded-xl border border-amber-400/70 bg-slate-950 px-3.5 text-sm text-white outline-none focus:border-amber-400" />
+            <input id="kh-prof-email-input" data-testid="profile-email-input" type="text" inputmode="email" required aria-required="true" ${lockFields ? "readonly" : ""} value="${esc(draft.email)}" placeholder="Enter your Email ID (e.g. 115 or name@gmail.com)" class="kh-prof-important-input w-full h-11 rounded-xl border border-amber-400/70 bg-slate-950 px-3.5 text-sm text-white outline-none focus:border-amber-400" />
           </div>
           <div>
             <label for="kh-prof-mobile-input" class="block text-xs font-semibold text-slate-300 mb-1.5">Mobile No.</label>
@@ -1172,7 +1175,7 @@ function renderEditUserModal() {
         <div class="flex items-center justify-between gap-3 border-b px-5 py-4 ${isLight ? "border-slate-200 bg-slate-50" : "border-white/15 bg-slate-950/80"}">
           <div class="min-w-0">
             <h3 class="text-base font-extrabold tracking-tight ${isLight ? "text-slate-900" : "text-white"}">Edit User ID</h3>
-            <p class="text-xs truncate ${isLight ? "text-slate-500" : "text-slate-400"}">${esc(eu.userId || eu.id)} · @${esc(eu.username || "")}</p>
+            <p class="text-xs truncate ${isLight ? "text-slate-500" : "text-slate-400"}">${esc(eu.userId || eu.id)}${eu.email ? ` · ${esc(eu.email)}` : ""}</p>
           </div>
           <button type="button" data-action="close-edit-user" aria-label="Close edit user popup" class="h-8 w-8 rounded-xl inline-flex items-center justify-center cursor-pointer transition ${isLight ? "bg-slate-200/80 hover:bg-slate-300 text-slate-700" : "bg-white/10 hover:bg-white/20 text-slate-200"}">${iconHtml("x", "h-4 w-4")}</button>
         </div>
@@ -1193,8 +1196,12 @@ function renderEditUserModal() {
               <input id="kh-eu-name" data-testid="edit-user-name" type="text" value="${esc(eu.name || "")}" placeholder="Full Name" class="w-full h-10 rounded-xl border px-3 text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
             </div>
             <div>
-              <label for="kh-eu-email" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Email</label>
-              <input id="kh-eu-email" data-testid="edit-user-email" type="email" readonly aria-readonly="true" value="${esc(eu.email || "")}" placeholder="user@example.com" class="w-full h-10 rounded-xl border px-3 text-sm outline-none cursor-not-allowed ${isLight ? "border-slate-300 bg-slate-100 text-slate-600" : "border-white/20 bg-slate-950/70 text-slate-400"}" />
+              <label for="kh-eu-email" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Email ID</label>
+              <input id="kh-eu-email" data-testid="edit-user-email" type="text" inputmode="email" value="${esc(eu.email || "")}" placeholder="e.g. 115 or user@example.com" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
+            </div>
+            <div class="sm:col-span-2">
+              <label for="kh-eu-password" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Password</label>
+              <input id="kh-eu-password" data-testid="edit-user-password" type="text" value="${esc(eu.password || "")}" placeholder="Min 6 characters" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
             </div>
           </div>
           ${
@@ -1249,7 +1256,7 @@ function renderRolePermissionsModal() {
               <span class="rounded-lg px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${isManager ? (isLight ? "bg-indigo-50 text-indigo-700 border border-indigo-300" : "bg-indigo-500/20 text-indigo-200 border border-indigo-400/40") : (isLight ? "bg-sky-50 text-sky-700 border border-sky-300" : "bg-sky-500/20 text-sky-200 border border-sky-400/40")}">${isManager ? "Manager · View &amp; Manage" : "Viewer · Read-Only"}</span>
             </div>
             <p class="text-xs ${isLight ? "text-slate-600" : "text-slate-300"}">
-              Creating <span class="font-bold">${esc(pm.draft.name)}</span> (<span class="font-mono">${esc(pm.draft.userId)}</span> · @${esc(pm.draft.username)}) for Site 4 — choose exact modules this account can access.
+              Creating <span class="font-bold">${esc(pm.draft.name)}</span> (<span class="font-mono">${esc(pm.draft.userId)}</span>${pm.draft.email ? ` · ${esc(pm.draft.email)}` : ""}) for Site 4 — choose exact modules this account can access.
             </p>
           </div>
           <button type="button" data-action="close-role-permissions-modal" aria-label="Close permissions popup" class="h-8 w-8 rounded-xl inline-flex items-center justify-center cursor-pointer transition shrink-0 ${isLight ? "bg-slate-200/80 hover:bg-slate-300 text-slate-700" : "bg-white/10 hover:bg-white/20 text-slate-200"}">${iconHtml("x", "h-4 w-4")}</button>

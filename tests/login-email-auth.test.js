@@ -71,15 +71,23 @@ function loadAuthAndLoginContext() {
   return ctx;
 }
 
-test("evaluateAdminLogin authenticates admin using case-insensitive Email ID and password", () => {
+test("evaluateAdminLogin authenticates admin using case-insensitive Email ID or plain ID (without @) and password", () => {
   const ctx = loadAuthAndLoginContext();
   const accounts = [
     {
       id: "adm_1",
       userId: "ADM-1001",
       name: "Abhishek Ranjan",
-      username: "abhishek.admin",
       email: "ranjanabhishek21104@gmail.com",
+      password: "SecretPassword1",
+      role: "admin",
+      isBlocked: false,
+    },
+    {
+      id: "adm_plain",
+      userId: "ADM-1009",
+      name: "Plain Admin",
+      email: "115",
       password: "SecretPassword1",
       role: "admin",
       isBlocked: false,
@@ -88,7 +96,6 @@ test("evaluateAdminLogin authenticates admin using case-insensitive Email ID and
       id: "rnt_1",
       userId: "RNT-1001",
       name: "Renter User",
-      username: "renter.one",
       email: "renter@gmail.com",
       password: "SecretPassword1",
       role: "renter",
@@ -98,12 +105,15 @@ test("evaluateAdminLogin authenticates admin using case-insensitive Email ID and
 
   const okRes = ctx.evaluateAdminLogin(accounts, "  RanjanAbhishek21104@Gmail.com ", "SecretPassword1");
   assert.equal(okRes.allowed, true);
-  assert.equal(okRes.account.username, "abhishek.admin");
   assert.equal(okRes.account.email, "ranjanabhishek21104@gmail.com");
 
-  const usernameOnlyRes = ctx.evaluateAdminLogin(accounts, "abhishek.admin", "SecretPassword1");
-  assert.equal(usernameOnlyRes.allowed, false);
-  assert.match(usernameOnlyRes.error, /valid Email ID/i);
+  const plainIdOkRes = ctx.evaluateAdminLogin(accounts, "115", "SecretPassword1");
+  assert.equal(plainIdOkRes.allowed, true);
+  assert.equal(plainIdOkRes.account.id, "adm_plain");
+
+  const spaceEmailRes = ctx.evaluateAdminLogin(accounts, "bad id", "SecretPassword1");
+  assert.equal(spaceEmailRes.allowed, false);
+  assert.match(spaceEmailRes.error, /Please enter a valid Email ID/i);
 
   const badPassRes = ctx.evaluateAdminLogin(accounts, "ranjanabhishek21104@gmail.com", "WrongPass");
   assert.equal(badPassRes.allowed, false);
@@ -123,17 +133,17 @@ test("evaluateAdminLogin authenticates admin using case-insensitive Email ID and
   assert.equal(blockedRes.error, "Your account is blocked.");
 });
 
-test("renderLoginScreen renders Email ID label and email input on #kh-username", () => {
+test("renderLoginScreen renders Email ID label and non-@ text/email input on #kh-login-email", () => {
   const ctx = loadAuthAndLoginContext();
   const html = ctx.renderLoginScreen();
 
-  assert.match(html, /<label[^>]*for="kh-username"[^>]*>\s*Email ID\s*<\/label>/);
-  assert.match(html, /<input[\s\S]*?id="kh-username"[\s\S]*?type="email"[\s\S]*?autocomplete="email"[\s\S]*?placeholder="Enter your email ID"/);
-  assert.doesNotMatch(html, /Enter your admin username/i);
-  assert.doesNotMatch(html, /<label[^>]*for="kh-username"[^>]*>\s*Username\s*<\/label>/);
+  assert.match(html, /<label[^>]*for="kh-login-email"[^>]*>\s*Email ID\s*<\/label>/);
+  assert.match(html, /<input[\s\S]*?id="kh-login-email"[\s\S]*?type="text"[\s\S]*?inputmode="email"[\s\S]*?autocomplete="email"/);
+  assert.doesNotMatch(html, /kh-username/i);
+  assert.doesNotMatch(html, />Username<\/label>/i);
 });
 
-test("handleLogin looks up user by email and blocks sign-in for non-email or wrong email", async () => {
+test("handleLogin looks up user by Email ID or plain ID without @", async () => {
   const ctx = loadAuthAndLoginContext();
   let queriedEmail = null;
   ctx.lookupFirebaseUserByEmail = async (email) => {
@@ -143,8 +153,7 @@ test("handleLogin looks up user by email and blocks sign-in for non-email or wro
         id: "adm_remote",
         userId: "ADM-1002",
         name: "Remote Admin",
-        username: "remote.admin",
-        email: "admin@kirayahub.com",
+        email: "115",
         password: "MyPassword123",
         role: "admin",
         isBlocked: false,
@@ -153,12 +162,12 @@ test("handleLogin looks up user by email and blocks sign-in for non-email or wro
   };
   ctx.fetchFirebaseUsers = async () => [];
 
-  const nonEmailRes = await ctx.handleLogin("remote.admin", "MyPassword123", false);
-  assert.equal(nonEmailRes.ok, false);
-  assert.match(nonEmailRes.error, /valid Email ID/i);
+  const blankRes = await ctx.handleLogin("", "MyPassword123", false);
+  assert.equal(blankRes.ok, false);
+  assert.equal(blankRes.error, "Invalid Credentials");
 
-  const wrongPassRes = await ctx.handleLogin("admin@kirayahub.com", "wrong", false);
-  assert.equal(queriedEmail, "admin@kirayahub.com");
+  const wrongPassRes = await ctx.handleLogin("115", "wrong", false);
+  assert.equal(queriedEmail, "115");
   assert.equal(wrongPassRes.ok, false);
   assert.equal(wrongPassRes.error, "Invalid Credentials");
 });

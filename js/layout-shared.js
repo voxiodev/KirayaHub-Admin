@@ -2897,7 +2897,7 @@ function renderSessionConflictModal() {
           <div class="h-10 w-10 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0">${iconHtml("alert-triangle", "h-5 w-5 text-amber-300")}</div>
           <div>
             <h2 id="session-conflict-title" class="text-base font-extrabold text-white">Logged In Elsewhere</h2>
-            <p class="text-[11px] font-mono text-amber-200">Single-Device Security Alert · @${esc(state.sessionConflict.username)}</p>
+            <p class="text-[11px] font-mono text-amber-200">Single-Device Security Alert · ${esc(state.sessionConflict.email || state.sessionConflict.userId || "")}</p>
           </div>
         </div>
         <div class="px-6 py-5 space-y-5">
@@ -2917,7 +2917,7 @@ function renderAccountBlockedModal() {
           <div class="h-11 w-11 rounded-2xl bg-rose-500/25 border border-rose-400/40 flex items-center justify-center shrink-0">${iconHtml("ban", "h-5 w-5 text-rose-300")}</div>
           <div>
             <h2 id="account-blocked-title" class="text-lg font-extrabold text-white">Account Blocked</h2>
-            <p class="text-[11px] font-mono text-rose-200">Security Enforcement · @${esc(state.accountBlockedModal.username || "")}</p>
+            <p class="text-[11px] font-mono text-rose-200">Security Enforcement · ${esc(state.accountBlockedModal.email || state.accountBlockedModal.userId || "")}</p>
           </div>
         </div>
         <div class="px-6 py-5 space-y-5">

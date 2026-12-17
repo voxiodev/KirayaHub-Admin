@@ -25,7 +25,7 @@ function buildAdminTargetOptionsHtml(properties, flats, selectedVal = "all_activ
     const flatMatch = (flats || []).find((f) => String(f.id) === String(u.flatId || "") || String(f.uniqueId || f.renterId || "").trim().toUpperCase() === uid);
     const prop = flatMatch ? (properties || []).find((p) => p.id === flatMatch.propertyId) : (properties || []).find((p) => p.id === u.propertyId);
     const scope = [prop?.name || u.assignedProperty, flatMatch?.flatName || u.assignedFlat].filter(Boolean).join(" • ");
-    const site2DisplayName = String(flatMatch?.renterName || u.name || u.username || "").trim();
+    const site2DisplayName = String(flatMatch?.renterName || u.name || u.email || uid || "").trim();
     const val = `user_renter:${uid}`;
     opts.push(`<option value="${esc(val)}" ${normSel === val ? "selected" : ""}>Renter: ${esc(site2DisplayName)} (${esc(uid)}${scope ? ` · ${esc(scope)}` : ""})</option>`);
   });
@@ -38,7 +38,7 @@ function buildAdminTargetOptionsHtml(properties, flats, selectedVal = "all_activ
     const uid = String(u.userId || u.uniqueId || u.id || "").trim().toUpperCase();
     const roleLbl = String(u.role || "").toLowerCase() === "manager" ? "Manager" : "Viewer";
     const val = `user_staff:${uid}`;
-    opts.push(`<option value="${esc(val)}" ${normSel === val ? "selected" : ""}>${roleLbl}: ${esc(u.name || u.username)} (${esc(uid)})</option>`);
+    opts.push(`<option value="${esc(val)}" ${normSel === val ? "selected" : ""}>${roleLbl}: ${esc(u.name || u.email || uid)} (${esc(uid)})</option>`);
   });
   return opts.join("");
 }
@@ -53,7 +53,7 @@ function buildActiveRegisteredRenterOptionsHtml(properties, flats, selectedUid =
     const flatMatch = (flats || []).find((f) => String(f.id) === String(u.flatId || "") || String(f.uniqueId || f.renterId || "").trim().toUpperCase() === uid);
     const prop = flatMatch ? (properties || []).find((p) => p.id === flatMatch.propertyId) : (properties || []).find((p) => p.id === u.propertyId);
     const scope = [prop?.name || u.assignedProperty, flatMatch?.flatName || u.assignedFlat].filter(Boolean).join(" • ");
-    const site2DisplayName = String(flatMatch?.renterName || u.name || u.username || "").trim();
+    const site2DisplayName = String(flatMatch?.renterName || u.name || u.email || uid || "").trim();
     opts.push(`<option value="${esc(uid)}" ${selectedUid === uid ? "selected" : ""}>${esc(site2DisplayName)} (${esc(uid)}${scope ? ` · ${esc(scope)}` : ""})</option>`);
   });
   return opts.join("");
@@ -109,7 +109,7 @@ function resolveAdminTargetMeta(targetVal, properties, flats) {
     const flat = (flats || []).find((f) => String(f.id) === String(user?.flatId || "") || String(f.uniqueId || f.renterId || "").trim().toUpperCase() === uid);
     const prop = flat ? (properties || []).find((p) => p.id === flat.propertyId) : (properties || []).find((p) => p.id === user?.propertyId);
     const scope = [prop?.name || user?.assignedProperty, flat?.flatName || user?.assignedFlat].filter(Boolean).join(" • ");
-    const site2DisplayName = String(flat?.renterName || user?.name || user?.username || "").trim();
+    const site2DisplayName = String(flat?.renterName || user?.name || user?.email || uid || "").trim();
     return {
       targetScope: raw,
       targetLabel: user || flat ? `Renter: ${site2DisplayName} (${uid}${scope ? ` · ${scope}` : ""})` : `Renter (${uid})`,
@@ -128,7 +128,7 @@ function resolveAdminTargetMeta(targetVal, properties, flats) {
     const roleLbl = String(user?.role || "").toLowerCase() === "manager" ? "Manager" : "Viewer";
     return {
       targetScope: raw,
-      targetLabel: user ? `${roleLbl}: ${user.name || user.username} (${uid})` : `${roleLbl} (${uid})`,
+      targetLabel: user ? `${roleLbl}: ${user.name || user.email || uid} (${uid})` : `${roleLbl} (${uid})`,
       audienceGroup: "staff",
       propertyId: "",
       propertyName: "",
@@ -1005,7 +1005,7 @@ function renderAdminControlOverlayPanel(properties, flats) {
                           <div class="flex flex-wrap items-center gap-2 shrink-0">
                             <select data-ap-ticket-assign="${esc(t.id)}" data-testid="ap-ticket-assign-${esc(t.id)}" aria-label="Assign manager" class="h-9 rounded-xl px-2.5 text-xs font-bold outline-none max-w-[175px]">
                               <option value="">Assign Manager...</option>
-                              ${activeManagers.map((m) => `<option value="${esc(m.userId || m.id)}" ${String(t.assignedManagerId || "") === String(m.userId || m.id) ? "selected" : ""}>${esc(m.name || m.username)} (${esc(m.userId || "MGR")})</option>`).join("")}
+                              ${activeManagers.map((m) => `<option value="${esc(m.userId || m.id)}" ${String(t.assignedManagerId || "") === String(m.userId || m.id) ? "selected" : ""}>${esc(m.name || m.email || m.userId || "MGR")} (${esc(m.userId || "MGR")})</option>`).join("")}
                             </select>
                             <select data-ap-ticket-status="${esc(t.id)}" data-testid="ap-ticket-status-${esc(t.id)}" aria-label="Ticket status" class="h-9 rounded-xl px-3 text-xs font-bold outline-none">
                               <option value="Pending" ${st === "Pending" ? "selected" : ""}>Pending</option>

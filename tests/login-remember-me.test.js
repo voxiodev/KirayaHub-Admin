@@ -85,7 +85,7 @@ test("Remember Me CHECKED persists session exclusively in localStorage and survi
     id: "adm_1",
     userId: "ADM001",
     name: "Owner",
-    username: "owner1",
+    email: "owner1@kirayahub.com",
     role: "admin",
     sessionToken: "kh_sess_persistent_123",
   };
@@ -103,7 +103,8 @@ test("Remember Me CHECKED persists session exclusively in localStorage and survi
 
   const restored = ctx.loadSavedSession();
   assert.ok(restored, "Remembered session must still restore after sessionStorage clears");
-  assert.equal(restored.username, "owner1");
+  assert.equal(restored.email, "owner1@kirayahub.com");
+  assert.equal("username" in restored, false);
   assert.equal(restored.sessionToken, "kh_sess_persistent_123");
   assert.equal(restored.rememberSession, true);
   assert.equal(restored.persistenceMode, "local");
@@ -121,7 +122,7 @@ test("Remember Me UNCHECKED keeps session exclusively in sessionStorage and logs
     id: "adm_1",
     userId: "ADM001",
     name: "Owner",
-    username: "owner1",
+    email: "115",
     role: "admin",
     sessionToken: "kh_sess_ephemeral_456",
   };
@@ -137,7 +138,8 @@ test("Remember Me UNCHECKED keeps session exclusively in sessionStorage and logs
   // While browser/tab remains open, reload keeps user logged in
   const activeTabRestore = ctx.loadSavedSession();
   assert.ok(activeTabRestore);
-  assert.equal(activeTabRestore.username, "owner1");
+  assert.equal(activeTabRestore.email, "115");
+  assert.equal("username" in activeTabRestore, false);
   assert.equal(activeTabRestore.rememberSession, false);
   assert.equal(activeTabRestore.persistenceMode, "session");
 

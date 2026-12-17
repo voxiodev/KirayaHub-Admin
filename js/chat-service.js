@@ -23,8 +23,8 @@ function resolveCanonicalAdminChatToken(accountOrSession, usersList = null) {
     src.renterId ||
     accountOrSession.uniqueId ||
     accountOrSession.userId ||
-    src.username ||
-    accountOrSession.username ||
+    src.email ||
+    accountOrSession.email ||
     src.id ||
     accountOrSession.id ||
     "admin";
@@ -39,11 +39,11 @@ function getAdminChatKeyAliases(accountOrSession, usersList = null) {
     resolveCanonicalAdminChatToken(accountOrSession, pool),
     matched?.uniqueId,
     matched?.userId,
-    matched?.username,
+    matched?.email,
     matched?.id,
     accountOrSession.uniqueId,
     accountOrSession.userId,
-    accountOrSession.username,
+    accountOrSession.email,
     accountOrSession.id,
   ];
   const set = new Set();
@@ -205,7 +205,7 @@ function buildPrivateChatDirectory(overrideSources = null) {
   const propById = new Map(properties.map((p) => [p.id, p]));
   const flatById = new Map(flats.map((f) => [f.id, f]));
   const currentAdminKey = getCurrentAdminChatKey(currentAdmin, users);
-  const currentAdminUsername = String(currentAdmin?.username || "").trim().toLowerCase();
+  const currentAdminEmail = String(currentAdmin?.email || "").trim().toLowerCase();
   const currentAdminId = String(currentAdmin?.id || "").trim();
   const currentAdminUserId = String(currentAdmin?.userId || currentAdmin?.uniqueId || "").trim().toLowerCase();
 
@@ -218,13 +218,13 @@ function buildPrivateChatDirectory(overrideSources = null) {
     const roleRaw = String(user.role || "").trim().toLowerCase();
     if (!["admin", "manager", "renter", "viewer"].includes(roleRaw)) continue;
 
-    const uname = String(user.username || "").trim().toLowerCase();
+    const uEmail = String(user.email || "").trim().toLowerCase();
     const uidRaw = String(user.uniqueId || user.userId || user.renterId || "").trim();
     const uidLower = uidRaw.toLowerCase();
     if (
       isSameUserAccount(currentAdmin, user) ||
       (currentAdminId && user.id === currentAdminId) ||
-      (currentAdminUsername && uname && uname === currentAdminUsername) ||
+      (currentAdminEmail && uEmail && uEmail === currentAdminEmail) ||
       (currentAdminUserId && uidLower && uidLower === currentAdminUserId)
     ) {
       continue;
@@ -351,7 +351,6 @@ function buildPrivateChatDirectory(overrideSources = null) {
       flatName,
       renterId: roleRaw === "renter" ? user.id || "" : "",
       renterUniqueId: officialUniqueId,
-      username: "",
       locationLine,
       previewText: hasVisibleLast ? String(room.lastMessageText) : `Tap to chat with ${name}...`,
       lastMessageAtMs: hasVisibleLast ? Number(room.lastMessageAtMs || 0) : 0,
@@ -853,8 +852,8 @@ async function sendPrivateChatMessageToContact(contact, rawText, attachment = nu
   const nowMs = Date.now();
   const currentAdminKey = getCurrentAdminChatKey();
   const matchedSelf = (state.users || []).find((u) => isSameUserAccount(state.session, u));
-  const adminName = String(matchedSelf?.name || state.session.name || state.session.username || "Admin").trim();
-  const adminId = String(matchedSelf?.uniqueId || matchedSelf?.userId || state.session.userId || state.session.id || state.session.username || "admin").trim();
+  const adminName = String(matchedSelf?.name || state.session.name || state.session.email || "Admin").trim();
+  const adminId = String(matchedSelf?.uniqueId || matchedSelf?.userId || state.session.userId || state.session.id || state.session.email || "admin").trim();
   const msgId = `msg_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
 
   const msgPayload = {
@@ -921,7 +920,7 @@ async function sendPrivateChatMessageToContact(contact, rawText, attachment = nu
         site: "site2_admin",
       },
       [contact.participantKey]: {
-        id: contact.uniqueId || contact.renterUniqueId || contact.renterId || contact.username || contact.id,
+        id: contact.uniqueId || contact.renterUniqueId || contact.renterId || contact.id,
         name: contact.name,
         role: contact.role,
         site: contact.role === "renter" ? "site3_renter" : contact.role === "admin" ? "site2_admin" : "site4_staff",

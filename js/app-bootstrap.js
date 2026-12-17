@@ -256,13 +256,13 @@ function stopSessionMonitors() {
   }
 }
 
-function triggerSessionConflictLockout(username) {
+function triggerSessionConflictLockout(accountIdentity) {
   if (state.sessionConflict) return;
-  const conflictUser = String(username || state.session?.username || "Admin").trim();
+  const conflictUser = String(accountIdentity || state.session?.email || state.session?.userId || "Admin").trim();
   khSingleDeviceSession.unsubscribe();
   khSingleDeviceSession.setKickedFlag();
   stopSessionMonitors();
-  state.sessionConflict = { username: conflictUser };
+  state.sessionConflict = { email: conflictUser };
   state.confirmDeleteAction = null;
   state.confirmDeleteBill = null;
   renderApp();
@@ -272,7 +272,7 @@ function triggerLiveAccountBlockedLockout() {
   if (!state.session || state.accountBlockedModal) return;
   persistSession(null);
   state.accountBlockedModal = {
-    username: state.session.username,
+    email: state.session.email || "",
     userId: state.session.userId || state.session.id || "",
   };
   state.confirmDeleteAction = null;
@@ -303,7 +303,7 @@ async function handleLogout() {
   const current = state.session;
   stopSessionMonitors();
   if (current) {
-    await khSingleDeviceSession.clearRemoteActiveSessionIfOwner(current.username, current.sessionToken);
+    await khSingleDeviceSession.clearRemoteActiveSessionIfOwner(resolveAccountSessionIdentity(current), current.sessionToken);
   }
   await signOutFirebaseAuth();
   state.session = null;
@@ -326,7 +326,7 @@ async function handleBlockedAccountLogout() {
   const current = state.session;
   stopSessionMonitors();
   if (current) {
-    await khSingleDeviceSession.clearRemoteActiveSessionIfOwner(current.username, current.sessionToken);
+    await khSingleDeviceSession.clearRemoteActiveSessionIfOwner(resolveAccountSessionIdentity(current), current.sessionToken);
   }
   await signOutFirebaseAuth();
   state.session = null;
@@ -353,7 +353,7 @@ async function handleDeletedAccountAutoLogout(reasonMsg = "") {
 async function handleChangeTheme(theme) {
   state.activeTheme = theme;
   renderApp();
-  if (state.session) await saveFirebaseUserTheme(state.session.id, state.session.username, theme);
+  if (state.session) await saveFirebaseUserTheme(state.session.id, resolveAccountSessionIdentity(state.session), theme);
 }
 
 async function handleUpdateAdminProfile(updates, options = {}) {
@@ -361,19 +361,22 @@ async function handleUpdateAdminProfile(updates, options = {}) {
   if (!state.session) return { ok: false, error: "No active session." };
   const userRecord =
     state.users.find((u) => u.id === state.session.id) ||
-    state.users.find((u) => u.username.trim().toLowerCase() === state.session.username.trim().toLowerCase());
+    state.users.find((u) => isSameUserAccount(state.session, u));
   const targetId = userRecord?.id || state.session.id;
+  const prevSessionIdentity = resolveAccountSessionIdentity(state.session);
   const normalizedUpdates = { ...updates };
-  delete normalizedUpdates.username;
   if (normalizedUpdates.email !== undefined) {
     const cleanedEmail = String(normalizedUpdates.email || "").trim().toLowerCase();
     if (cleanedEmail) {
+      if (/\s/.test(cleanedEmail)) {
+        return { ok: false, error: "Email ID cannot contain spaces." };
+      }
       let liveUsers = [], emailMatches = [];
       try {
         [liveUsers, emailMatches] = await Promise.all([fetchFirebaseUsers(state.users), lookupFirebaseUserByEmail(cleanedEmail)]);
       } catch {}
       const pool = [...emailMatches, ...liveUsers, ...state.users, ...loadLocalFallback(STORAGE_KEYS.LOCAL_USERS, [])];
-      if (isEmailTaken(pool, cleanedEmail, targetId, state.session.username)) {
+      if (isEmailTaken(pool, cleanedEmail, targetId)) {
         return { ok: false, error: "Email ID is already registered with another account." };
       }
     }
@@ -390,6 +393,17 @@ async function handleUpdateAdminProfile(updates, options = {}) {
     mobile: normalizedUpdates.mobile !== undefined ? normalizedUpdates.mobile : state.session.mobile || "",
   };
   persistSession(state.session);
+  const nextSessionIdentity = resolveAccountSessionIdentity(state.session);
+  if (prevSessionIdentity && nextSessionIdentity && prevSessionIdentity !== nextSessionIdentity) {
+    await khSingleDeviceSession.migrateSessionIdentityKey(
+      prevSessionIdentity,
+      nextSessionIdentity,
+      state.session.sessionToken,
+      state.session.deviceId,
+      navigator.userAgent.slice(0, 90),
+      () => triggerSessionConflictLockout(state.session?.email || nextSessionIdentity)
+    );
+  }
   if (!silentToast) showToast("Admin profile updated successfully.");
   if (!skipRender) renderApp();
   return { ok: true };
@@ -399,20 +413,21 @@ async function startSessionMonitors() {
   stopSessionMonitors();
   const sess = state.session;
   if (!sess || state.sessionConflict) return;
+  const sessionIdentity = resolveAccountSessionIdentity(sess);
   state.sessionSeenInLiveUsers = (state.users || []).some((u) => isSameUserAccount(sess, u));
   if (checkActiveSessionBlockedAgainstUsers(state.users)) return;
   state.unsubSession = khSingleDeviceSession.attachListener(
-    sess.username,
+    sessionIdentity,
     sess.sessionToken,
-    () => triggerSessionConflictLockout(state.session?.username || sess.username)
+    () => triggerSessionConflictLockout(state.session?.email || sessionIdentity)
   );
   state.unsubUserBlock = subscribeFirebaseUserBlockStatus(
     sess.id,
-    sess.username,
+    sessionIdentity,
     (isBlockedNow) => { if (isBlockedNow && state.session && isSameUserAccount(state.session, sess)) triggerLiveAccountBlockedLockout(); },
     () => { if (state.session && isSameUserAccount(state.session, sess)) handleDeletedAccountAutoLogout("Your account was deleted. You have been signed out automatically."); }
   );
-  const savedTheme = await fetchFirebaseUserTheme(sess.id, sess.username);
+  const savedTheme = await fetchFirebaseUserTheme(sess.id, sessionIdentity);
   if (savedTheme && savedTheme !== state.activeTheme) { state.activeTheme = savedTheme; renderApp(); }
   if (!state.session || state.session.sessionToken !== sess.sessionToken || state.sessionConflict) return;
   state.unsubRenterDocs = subscribeFirestoreRenterDocuments((docs) => {
@@ -1678,7 +1693,7 @@ document.addEventListener("click", async (e) => {
       const uid = duBtn.getAttribute("data-delete-user");
       const u = state.users.find((x) => x.id === uid);
       if (u && isSameUserAccount(state.session, u)) { showToast("You cannot delete your own currently logged-in account."); return; }
-      openDeleteConfirmModal({ kind: "user", title: "Delete User Account?", detail: "This user ID will be permanently deleted.", userId: uid, summaryRows: u ? [{ label: "Full Name", value: u.name || "" }, { label: "Username / Role", value: `@${u.username || ""} (${String(u.role || "").toUpperCase()})` }] : [] });
+      openDeleteConfirmModal({ kind: "user", title: "Delete User Account?", detail: "This user ID will be permanently deleted.", userId: uid, summaryRows: u ? [{ label: "Full Name", value: u.name || "" }, { label: "Email ID / Role", value: `${u.email || u.userId || ""} (${String(u.role || "").toUpperCase()})` }] : [] });
       return;
     }
     const docDownloadBtn = target.closest("[data-doc-download]");
@@ -2443,12 +2458,26 @@ document.addEventListener("click", async (e) => {
       showToast("Renter profile updated & saved.");
     } else if (action === "sync-drive-now") await runDriveMonitorScan(true);
     else if (action === "close-edit-user") { state.editingUser = null; renderApp(); }
-    else if (action === "edit-perm-select-all" && state.editingUser) { const allOn = {}; for (const m of SITE4_PERMISSION_MODULES) allOn[m.key] = true; state.editingUser = { ...state.editingUser, permissions: allOn }; renderApp(); }
-    else if (action === "edit-perm-clear-all" && state.editingUser) { const allOff = {}; for (const m of SITE4_PERMISSION_MODULES) allOff[m.key] = false; state.editingUser = { ...state.editingUser, permissions: allOff }; renderApp(); }
+    else if (action === "edit-perm-select-all" && state.editingUser) { const allOn = {}; for (const m of SITE4_PERMISSION_MODULES) allOn[m.key] = true; state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value ?? state.editingUser.name, email: document.getElementById("kh-eu-email")?.value ?? state.editingUser.email, password: document.getElementById("kh-eu-password")?.value ?? state.editingUser.password, role: document.getElementById("kh-eu-role")?.value || state.editingUser.role, permissions: allOn }; renderApp(); }
+    else if (action === "edit-perm-clear-all" && state.editingUser) { const allOff = {}; for (const m of SITE4_PERMISSION_MODULES) allOff[m.key] = false; state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value ?? state.editingUser.name, email: document.getElementById("kh-eu-email")?.value ?? state.editingUser.email, password: document.getElementById("kh-eu-password")?.value ?? state.editingUser.password, role: document.getElementById("kh-eu-role")?.value || state.editingUser.role, permissions: allOff }; renderApp(); }
     else if (action === "save-edit-user" && state.editingUser) {
-      const userId = String(state.editingUser.userId || "").trim(), name = String(document.getElementById("kh-eu-name")?.value || state.editingUser.name || "").trim(), email = String(state.editingUser.email ?? "").trim(), role = String(document.getElementById("kh-eu-role")?.value || state.editingUser.role || "renter").trim().toLowerCase();
+      const userId = String(state.editingUser.userId || "").trim();
+      const name = String(document.getElementById("kh-eu-name")?.value ?? state.editingUser.name ?? "").trim();
+      const email = String(document.getElementById("kh-eu-email")?.value ?? state.editingUser.email ?? "").trim().toLowerCase();
+      const password = String(document.getElementById("kh-eu-password")?.value ?? state.editingUser.password ?? "").trim();
+      const role = String(document.getElementById("kh-eu-role")?.value || state.editingUser.role || "renter").trim().toLowerCase();
       if (!name) { showToast("Full Name is required."); return; }
-      const id = state.editingUser.id, updates = { userId, name, email, role };
+      if (!email || /\s/.test(email)) { showToast("Please enter a valid Email ID or Unique ID (spaces are not allowed)."); return; }
+      if (!password || password.length < 6) { showToast("Password must be at least 6 characters."); return; }
+      const id = state.editingUser.id;
+      const pool = [...state.users, ...loadLocalFallback(STORAGE_KEYS.LOCAL_USERS, [])];
+      if (isEmailTaken(pool, email, id)) {
+        showToast("This Email ID is already registered with another account.");
+        return;
+      }
+      const prevRecord = state.users.find((u) => u && u.id === id) || state.editingUser;
+      const prevIdentity = resolveAccountSessionIdentity(prevRecord);
+      const updates = { userId, name, email, password, role };
       if (role === "viewer" || role === "manager") {
         const permMap = {}; document.querySelectorAll("[data-edit-perm-module]").forEach((cb) => { const key = cb.getAttribute("data-edit-perm-module"); if (key) permMap[key] = Boolean(cb.checked); });
         Object.assign(updates, buildRolePermissionsPayload(role, Object.keys(permMap).length > 0 ? permMap : (state.editingUser.permissions || buildDefaultRolePermissions(role))));
@@ -2456,6 +2485,21 @@ document.addEventListener("click", async (e) => {
       state.users = state.users.map((u) => (u.id === id ? { ...u, ...updates } : u));
       saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
       await updateFirebaseUser(id, updates);
+      if (state.session && isSameUserAccount(state.session, prevRecord)) {
+        state.session = { ...state.session, userId, name, email, role };
+        persistSession(state.session);
+        const nextIdentity = resolveAccountSessionIdentity(state.session);
+        if (prevIdentity && nextIdentity && prevIdentity !== nextIdentity) {
+          await khSingleDeviceSession.migrateSessionIdentityKey(
+            prevIdentity,
+            nextIdentity,
+            state.session.sessionToken,
+            state.session.deviceId,
+            navigator.userAgent.slice(0, 90),
+            () => triggerSessionConflictLockout(state.session?.email || nextIdentity)
+          );
+        }
+      }
       state.editingUser = null; showToast("User record updated successfully."); renderApp();
     } else if (action === "close-role-permissions-modal") { state.pendingRolePermissionsModal = null; renderApp(); }
     else if (action === "perm-modal-select-all" && state.pendingRolePermissionsModal) { const allOn = {}; for (const m of SITE4_PERMISSION_MODULES) allOn[m.key] = true; state.pendingRolePermissionsModal.permissions = allOn; renderApp(); }
@@ -2466,6 +2510,10 @@ document.addEventListener("click", async (e) => {
       const permPayload = buildRolePermissionsPayload(draft.role, permMap);
       if (permPayload.allowedModules.length === 0) { showToast("Please select at least one access permission module."); return; }
       const created = await createFirebaseUser({ ...draft, ...permPayload });
+      if (draft.uniqueId && isRenterCreateUserRole(draft.role)) {
+        markUniqueIdAutoAccountCreated(draft.uniqueId);
+        saveAutoCreatedAccountUniqueIdToFirestore(draft.uniqueId).catch(() => {});
+      }
       state.users = [created, ...state.users.filter((u) => u && u.id !== created.id)];
       saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
       state.pendingRolePermissionsModal = null; state.createUserMatchedRecord = null; state.resetCuFormOnRender = true;
@@ -2931,7 +2979,7 @@ document.addEventListener("change", async (e) => {
     const mgrUid = String(el.value || "").trim().toUpperCase(), mgr = getActiveRegisteredManagers(state.users).find((u) => String(u.uniqueId || u.userId || "").trim().toUpperCase() === mgrUid);
     const ticket = (state.adminPanel.tickets || []).find((t) => t.id === ticketAssignId);
     if (ticket) {
-      const updated = { ...ticket, assignedManagerId: mgr ? mgrUid : "", assignedManagerName: mgr ? String(mgr.name || mgr.username || "") : "", updatedBy: state.session?.name || "Admin" };
+      const updated = { ...ticket, assignedManagerId: mgr ? mgrUid : "", assignedManagerName: mgr ? String(mgr.name || mgr.email || "") : "", updatedBy: state.session?.name || "Admin" };
       state.adminPanel.tickets = (state.adminPanel.tickets || []).map((t) => t.id === ticketAssignId ? updated : t);
       renderApp();
       await saveFirebaseMaintenanceTicket(updated);
@@ -2987,7 +3035,7 @@ document.addEventListener("change", async (e) => {
   }
   if (el.id === "kh-eu-role" && state.editingUser) {
     const nextRole = el.value || "renter";
-    state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value || state.editingUser.name, email: state.editingUser.email, role: nextRole, permissions: (nextRole === "viewer" || nextRole === "manager") ? normalizeRolePermissions(nextRole, state.editingUser.permissions, state.editingUser.allowedModules) : undefined };
+    state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value ?? state.editingUser.name, email: document.getElementById("kh-eu-email")?.value ?? state.editingUser.email, password: document.getElementById("kh-eu-password")?.value ?? state.editingUser.password, role: nextRole, permissions: (nextRole === "viewer" || nextRole === "manager") ? normalizeRolePermissions(nextRole, state.editingUser.permissions, state.editingUser.allowedModules) : undefined };
     renderApp(); return;
   }
   const permModKey = el.getAttribute("data-perm-module");
@@ -3247,7 +3295,7 @@ document.addEventListener("submit", async (e) => {
       const flatMatch = (state.workspace.flats || []).find((f) => String(f.id) === String(activeUser?.flatId || "") || String(f.uniqueId || f.renterId || "").trim().toUpperCase() === selectedUid);
       const propMatch = flatMatch ? (state.workspace.properties || []).find((p) => p.id === flatMatch.propertyId) : (state.workspace.properties || []).find((p) => p.id === activeUser?.propertyId);
       const isUrl = /^https?:\/\//i.test(noteOrUrl);
-      const rowPayload = buildSheetRowPayloadNoJson({ id: `utr_${Date.now()}`, uniqueId: selectedUid, propertyId: propMatch?.id || activeUser?.propertyId || "", propertyName: propMatch?.name || activeUser?.assignedProperty || "General", flatId: flatMatch?.id || activeUser?.flatId || "", flatName: flatMatch?.flatName || activeUser?.assignedFlat || "Unit", renterName: String(activeUser?.name || activeUser?.username || selectedUid), amount: roundMoney(amount), utrNumber, billingMonth, paymentDate, paymentMode, proofUrl: state.adminPanel.utrDraftProofUrl || (isUrl ? noteOrUrl : ""), proofFileId: state.adminPanel.utrDraftProofFileId || (isUrl ? extractGoogleDriveFileId(noteOrUrl) : ""), status: "Pending", notes: isUrl ? "" : noteOrUrl, submittedBy: state.session?.name || "Admin", createdAtMs: Date.now() });
+      const rowPayload = buildSheetRowPayloadNoJson({ id: `utr_${Date.now()}`, uniqueId: selectedUid, propertyId: propMatch?.id || activeUser?.propertyId || "", propertyName: propMatch?.name || activeUser?.assignedProperty || "General", flatId: flatMatch?.id || activeUser?.flatId || "", flatName: flatMatch?.flatName || activeUser?.assignedFlat || "Unit", renterName: String(activeUser?.name || activeUser?.email || selectedUid), amount: roundMoney(amount), utrNumber, billingMonth, paymentDate, paymentMode, proofUrl: state.adminPanel.utrDraftProofUrl || (isUrl ? noteOrUrl : ""), proofFileId: state.adminPanel.utrDraftProofFileId || (isUrl ? extractGoogleDriveFileId(noteOrUrl) : ""), status: "Pending", notes: isUrl ? "" : noteOrUrl, submittedBy: state.session?.name || "Admin", createdAtMs: Date.now() });
       const savedUtr = await saveFirebaseUtrPayment(rowPayload);
       await callAppsScript("submit_utr_payment", { payment: savedUtr }).catch(() => {});
       state.adminPanel.utrFirebaseRows = [savedUtr, ...(state.adminPanel.utrFirebaseRows || []).filter((x) => x.id !== savedUtr.id)];
@@ -3262,7 +3310,7 @@ document.addEventListener("submit", async (e) => {
       const activeUser = getActiveRegisteredRenterUsers(state.users).find((u) => String(u.uniqueId || u.userId || "").trim().toUpperCase() === selectedUid);
       const flatMatch = (state.workspace.flats || []).find((f) => String(f.id) === String(activeUser?.flatId || "") || String(f.uniqueId || f.renterId || "").trim().toUpperCase() === selectedUid);
       const propMatch = flatMatch ? (state.workspace.properties || []).find((p) => p.id === flatMatch.propertyId) : (state.workspace.properties || []).find((p) => p.id === activeUser?.propertyId);
-      const savedTicket = await saveFirebaseMaintenanceTicket({ id: `tkt_${Date.now()}`, uniqueId: selectedUid, propertyId: propMatch?.id || activeUser?.propertyId || "", propertyName: propMatch?.name || activeUser?.assignedProperty || "General", flatId: flatMatch?.id || activeUser?.flatId || "", flatName: flatMatch?.flatName || activeUser?.assignedFlat || "Unit", renterName: String(activeUser?.name || activeUser?.username || selectedUid), category, title, description, priority, status: "Pending", photoUrl: state.adminPanel.ticketDraftPhotoUrl || "", photoFileId: state.adminPanel.ticketDraftPhotoFileId || "", assignedManagerId: "", assignedManagerName: "", resolutionNotes: "", repairCost: 0, paidBy: "Owner", expenseId: "", createdDate: getISTDateString(), createdAtMs: Date.now(), updatedBy: state.session?.name || "Admin" });
+      const savedTicket = await saveFirebaseMaintenanceTicket({ id: `tkt_${Date.now()}`, uniqueId: selectedUid, propertyId: propMatch?.id || activeUser?.propertyId || "", propertyName: propMatch?.name || activeUser?.assignedProperty || "General", flatId: flatMatch?.id || activeUser?.flatId || "", flatName: flatMatch?.flatName || activeUser?.assignedFlat || "Unit", renterName: String(activeUser?.name || activeUser?.email || selectedUid), category, title, description, priority, status: "Pending", photoUrl: state.adminPanel.ticketDraftPhotoUrl || "", photoFileId: state.adminPanel.ticketDraftPhotoFileId || "", assignedManagerId: "", assignedManagerName: "", resolutionNotes: "", repairCost: 0, paidBy: "Owner", expenseId: "", createdDate: getISTDateString(), createdAtMs: Date.now(), updatedBy: state.session?.name || "Admin" });
       state.adminPanel.tickets = [savedTicket, ...(state.adminPanel.tickets || []).filter((t) => t.id !== savedTicket.id)];
       state.adminPanel.ticketDraftPhotoUrl = ""; state.adminPanel.ticketDraftPhotoFileId = ""; state.adminPanel.ticketDraftPhotoName = ""; state.adminPanel.ticketCreateOpen = false;
       renderApp(); showToast("Maintenance ticket created & synced successfully.");
@@ -4284,7 +4332,7 @@ try {
     new Promise((resolve) => setTimeout(resolve, 700)),
     Promise.race([
       Promise.allSettled([
-        current ? khSingleDeviceSession.clearRemoteActiveSessionIfOwner(current.username, current.sessionToken) : Promise.resolve(),
+        current ? khSingleDeviceSession.clearRemoteActiveSessionIfOwner(resolveAccountSessionIdentity(current), current.sessionToken) : Promise.resolve(),
         signOutFirebaseAuth(),
       ]),
       new Promise((resolve) => setTimeout(resolve, 1500)),
@@ -4352,7 +4400,7 @@ for (const u of [
 ]) {
 if (!u) continue;
 if (u.id && state.deletedUserDocIds?.has(u.id)) continue;
-const key = u.id || `${u.username || ""}_${u.userId || ""}`;
+const key = u.id || `${u.email || ""}_${u.userId || ""}`;
 if (!seen.has(key)) seen.set(key, u);
 }
 return Array.from(seen.values());
@@ -4405,7 +4453,7 @@ if (!check.valid) {
 setCreateUserErr(Object.values(check.errors)[0]);
 return;
 }
-if (isEmailTaken(fullActivePool, emailId) || isUsernameTaken(fullActivePool, emailId) || isDuplicateUserIdInFirebase(fullActivePool, emailId)) {
+if (isEmailTaken(fullActivePool, emailId)) {
 setCreateUserErr("This Email ID is already registered. Please enter a different Email ID.");
 showToast("This Email ID is already registered.");
 return;
@@ -4422,7 +4470,6 @@ const assignedFlatResolved = isRenterRole ? (flatVal || matched?.flatName || "")
 const draftPayload = {
 userId: rawUserId,
 name: name || matched?.name || "",
-username: emailId,
 password,
 role,
 isBlocked: false,
@@ -4444,6 +4491,10 @@ renderApp();
 return;
 }
 const created = await createFirebaseUser(draftPayload);
+if (isRenterRole && normalizedUniqueId) {
+markUniqueIdAutoAccountCreated(normalizedUniqueId);
+saveAutoCreatedAccountUniqueIdToFirestore(normalizedUniqueId).catch(() => {});
+}
 state.users = [created, ...state.users.filter((u) => u && u.id !== created.id)];
 saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
 state.createUserMatchedRecord = null;
@@ -4573,13 +4624,11 @@ subscribeFirebaseAdmins((liveAdmins) => {
     const matchedSelf = liveAdmins.find((u) => isSameUserAccount(state.session, u));
     if (matchedSelf) {
       const nextUserId = matchedSelf.userId || state.session.userId || "";
-      const nextUsername = matchedSelf.username || state.session.username || "";
       const nextName = matchedSelf.name || state.session.name || "";
       const nextEmail = matchedSelf.email !== undefined ? matchedSelf.email : state.session.email || "";
       const nextMobile = matchedSelf.mobile !== undefined ? matchedSelf.mobile : state.session.mobile || "";
       if (
         nextUserId !== state.session.userId ||
-        nextUsername !== state.session.username ||
         nextName !== state.session.name ||
         nextEmail !== (state.session.email || "") ||
         nextMobile !== (state.session.mobile || "")
@@ -4587,7 +4636,6 @@ subscribeFirebaseAdmins((liveAdmins) => {
         state.session = {
           ...state.session,
           userId: nextUserId,
-          username: nextUsername,
           name: nextName,
           email: nextEmail,
           mobile: nextMobile,
@@ -4629,7 +4677,7 @@ const revalidateTasks = [
 if (bootSess) {
   revalidateTasks.push(
     reloadFirebaseAuthAndVerifyToken(),
-    khSingleDeviceSession.fetchRemoteActiveSessionId(bootSess.username)
+    khSingleDeviceSession.fetchRemoteActiveSessionId(resolveAccountSessionIdentity(bootSess))
   );
 }
 state.bootRevalidating = true;
@@ -4689,7 +4737,7 @@ Promise.all(revalidateTasks).then(async (results) => {
         return;
       }
       if (sessionCheck.reason === "session_conflict" && page !== "login") {
-        triggerSessionConflictLockout(bootSess.username);
+        triggerSessionConflictLockout(resolveAccountSessionIdentity(bootSess));
         return;
       }
       state.session = null;

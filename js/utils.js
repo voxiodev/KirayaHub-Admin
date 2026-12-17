@@ -2570,9 +2570,8 @@ function isDuplicateUserIdInFirebase(accounts, candidateUserId, excludeDocId = "
     if (!acc || (excludeDocId && acc.id === excludeDocId)) return false;
     const uid = String(acc.userId || "").trim().toLowerCase();
     const rid = String(acc.renterId || "").trim().toLowerCase();
-    const uname = String(acc.username || "").trim().toLowerCase();
     const docId = String(acc.id || "").trim().toLowerCase();
-    if (uid === norm || rid === norm || uname === norm || docId === norm) return true;
+    if (uid === norm || rid === norm || docId === norm) return true;
     if (digits && digits.length >= 3) {
       if (normalizeUniqueId(acc.userId) === digits || normalizeUniqueId(acc.renterId) === digits) {
         return true;
@@ -2589,14 +2588,25 @@ function verifySingleDeviceSessionOnLoad({
   remoteActiveSessionToken = null,
   remoteActiveToken = null,
 }) {
-  if (!localSession || !String(localSession.username || "").trim() || !String(localSession.sessionToken || "").trim()) {
+  const hasIdentity = Boolean(
+    localSession &&
+    (String(localSession.email || "").trim() ||
+      String(localSession.id || "").trim() ||
+      String(localSession.userId || "").trim())
+  );
+  if (!hasIdentity || !String(localSession.sessionToken || "").trim()) {
     return { valid: false, reason: "missing_session" };
   }
   const userPool = Array.isArray(liveUsers) ? liveUsers : Array.isArray(users) ? users : [];
-  const normUser = String(localSession.username || "").trim().toLowerCase();
+  const normEmail = String(localSession.email || "").trim().toLowerCase();
+  const normUid = String(localSession.userId || "").trim().toUpperCase();
   const localToken = String(localSession.sessionToken || "").trim();
   const matchedUser = userPool.find(
-    (u) => u && (u.id === localSession.id || String(u.username || "").trim().toLowerCase() === normUser)
+    (u) =>
+      u &&
+      ((localSession.id && u.id === localSession.id) ||
+        (normEmail && String(u.email || "").trim().toLowerCase() === normEmail) ||
+        (normUid && String(u.userId || "").trim().toUpperCase() === normUid))
   );
   if (userPool.length > 0 && !matchedUser) {
     return { valid: false, reason: "deleted" };
@@ -2850,16 +2860,16 @@ function findExistingRenterByAadhaar(aadhaarRaw, sources = {}) {
   }
   if (!fallbackName) {
     for (const u of users) {
-      if (u && normalizeAadhaarDigits(u.aadhaar ?? u.aadhaarNumber) === targetDigits && cleanText(u.name || u.username)) {
-        fallbackName = cleanText(u.name || u.username);
+      if (u && normalizeAadhaarDigits(u.aadhaar ?? u.aadhaarNumber) === targetDigits && cleanText(u.name || u.email)) {
+        fallbackName = cleanText(u.name || u.email);
         break;
       }
     }
   }
   if (!fallbackName) {
     for (const d of deletedArchives) {
-      if (d && normalizeAadhaarDigits(d.aadhaar ?? d.aadhaarNumber) === targetDigits && cleanText(d.name || d.username)) {
-        fallbackName = cleanText(d.name || d.username);
+      if (d && normalizeAadhaarDigits(d.aadhaar ?? d.aadhaarNumber) === targetDigits && cleanText(d.name || d.email)) {
+        fallbackName = cleanText(d.name || d.email);
         break;
       }
     }
@@ -2978,7 +2988,7 @@ function findExistingRenterByAadhaar(aadhaarRaw, sources = {}) {
       aadhaarDigits: targetDigits,
       aadhaarFormatted: targetFormatted,
       uniqueId: uid,
-      renterName: site2Name || cleanText(userMatch.name || userMatch.username) || fallbackName,
+      renterName: site2Name || cleanText(userMatch.name || userMatch.email) || fallbackName,
       source: "user",
       isActiveOnFlat: Boolean(activeFlat),
       activeFlatName: cleanText(activeFlat?.flatName),
@@ -3001,7 +3011,7 @@ function findExistingRenterByAadhaar(aadhaarRaw, sources = {}) {
       aadhaarDigits: targetDigits,
       aadhaarFormatted: targetFormatted,
       uniqueId: uid,
-      renterName: cleanText(deletedMatch.name || deletedMatch.username) || fallbackName,
+      renterName: cleanText(deletedMatch.name || deletedMatch.email) || fallbackName,
       source: "deletedAccount",
       isActiveOnFlat: Boolean(activeFlat),
       activeFlatName: cleanText(activeFlat?.flatName),
@@ -3949,10 +3959,20 @@ function isSameUserAccount(sess, targetUser) {
   const sUid = String(sess.userId || "").trim().toUpperCase();
   const tUid = String(targetUser.userId || "").trim().toUpperCase();
   if (sUid && tUid && sUid === tUid) return true;
-  const sUser = String(sess.username || "").trim().toLowerCase();
-  const tUser = String(targetUser.username || "").trim().toLowerCase();
-  if (sUser && tUser && sUser === tUser) return true;
+  const sEmail = String(sess.email || "").trim().toLowerCase();
+  const tEmail = String(targetUser.email || "").trim().toLowerCase();
+  if (sEmail && tEmail && sEmail === tEmail) return true;
   return false;
+}
+
+function resolveAccountSessionIdentity(accountOrSession) {
+  if (!accountOrSession || typeof accountOrSession !== "object") return "";
+  const rawEmail = String(accountOrSession.email || "").trim().toLowerCase();
+  if (rawEmail) return rawEmail;
+  const rawId = String(accountOrSession.id || "").trim().toLowerCase();
+  if (rawId) return rawId;
+  const rawUid = String(accountOrSession.userId || "").trim().toLowerCase();
+  return rawUid;
 }
 
 function evaluateAdminLogin(accounts, rawEmail, rawPassword) {
@@ -3960,7 +3980,7 @@ function evaluateAdminLogin(accounts, rawEmail, rawPassword) {
   if (!normalizedEmail || !rawPassword) {
     return { allowed: false, error: INVALID_CREDENTIALS_MESSAGE };
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+  if (/\s/.test(normalizedEmail)) {
     return { allowed: false, error: "Please enter a valid Email ID." };
   }
   const emailMatches = (accounts || []).filter(
@@ -4051,7 +4071,7 @@ function findPastRecordByUniqueId(candidateUniqueId) {
       name: String(matchedFlat.renterName || "").trim(),
       propertyName: matchedFlat.propertyId ? propNameById.get(String(matchedFlat.propertyId)) || "" : "",
       flatName: String(matchedFlat.flatName || "").trim(),
-      mobile: String(matchedFlat.mobileNumber || matchedFlat.altMobileNumber || "").trim(),
+      mobile: String(matchedFlat.mobileNumber || matchedFlat.mobile || matchedFlat.altMobileNumber || "").trim(),
       email: String(matchedFlat.email || "").trim(),
       aadhaar: String(matchedFlat.aadhaarNumber || "").trim(),
       source: "flat",
@@ -4078,7 +4098,7 @@ function findPastRecordByUniqueId(candidateUniqueId) {
       name: String(matchedHistory.renterName || "").trim(),
       propertyName: propName,
       flatName: String(matchedHistory.flatName || "").trim(),
-      mobile: String(matchedHistory.mobileNumber || "").trim(),
+      mobile: String(matchedHistory.mobileNumber || matchedHistory.mobile || "").trim(),
       email: String(matchedHistory.email || "").trim(),
       aadhaar: String(matchedHistory.aadhaarNumber || "").trim(),
       source: "renterHistory",
@@ -4260,19 +4280,80 @@ function parseScopeFromFlatTag(tag, fallbackProperty = "", fallbackFlat = "") {
   };
 }
 
+function loadAutoCreatedAccountUniqueIds() {
+  const set = new Set();
+  if (state && state.autoCreatedAccountUids instanceof Set) {
+    for (const id of state.autoCreatedAccountUids) {
+      const norm = normalizeUniqueIdForAccount(id);
+      if (norm) set.add(norm);
+    }
+  }
+  if (typeof STORAGE_KEYS !== "undefined" && STORAGE_KEYS.AUTO_CREATED_RENTER_UIDS) {
+    const stored = loadLocalFallback(STORAGE_KEYS.AUTO_CREATED_RENTER_UIDS, []);
+    if (Array.isArray(stored)) {
+      for (const id of stored) {
+        const norm = normalizeUniqueIdForAccount(id);
+        if (norm) set.add(norm);
+      }
+    }
+  }
+  if (typeof STORAGE_KEYS !== "undefined" && STORAGE_KEYS.DELETED_USER_RECORDS) {
+    const deletedArchives = loadLocalFallback(STORAGE_KEYS.DELETED_USER_RECORDS, []);
+    if (Array.isArray(deletedArchives)) {
+      for (const d of deletedArchives) {
+        if (!d) continue;
+        for (const cand of [d.uniqueId, d.renterId, d.email]) {
+          const norm = normalizeUniqueIdForAccount(cand);
+          if (norm) set.add(norm);
+        }
+      }
+    }
+  }
+  return set;
+}
+
+function saveAutoCreatedAccountUniqueIds(uidList) {
+  const normalized = [];
+  const seen = new Set();
+  for (const id of uidList || []) {
+    const norm = normalizeUniqueIdForAccount(id);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      normalized.push(norm);
+    }
+  }
+  if (state) {
+    state.autoCreatedAccountUids = new Set(normalized);
+  }
+  if (typeof STORAGE_KEYS !== "undefined" && STORAGE_KEYS.AUTO_CREATED_RENTER_UIDS) {
+    saveLocalFallback(STORAGE_KEYS.AUTO_CREATED_RENTER_UIDS, normalized);
+  }
+  return normalized;
+}
+
+function markUniqueIdAutoAccountCreated(rawUid) {
+  const norm = normalizeUniqueIdForAccount(rawUid);
+  if (!norm) return [];
+  const set = loadAutoCreatedAccountUniqueIds();
+  set.add(norm);
+  return saveAutoCreatedAccountUniqueIds(Array.from(set));
+}
+
 function planRenterProfileAccountSync({
   uniqueId,
   renterName,
   mobileNumber,
+  mobile,
   aadhaarNumber = "",
   propertyName = "",
   flatName = "",
   renterStatus = "Active",
   existingUsers = [],
+  createdUniqueIdsHistory = null,
 }) {
   const normUid = normalizeUniqueIdForAccount(uniqueId);
   const cleanName = String(renterName || "").trim();
-  const cleanMobile10 = extractClean10DigitMobile(mobileNumber);
+  const cleanMobile10 = extractClean10DigitMobile(mobileNumber ?? mobile);
   const cleanProp = String(propertyName || "").trim();
   const cleanFlat = String(flatName || "").trim();
   const statusNorm = String(renterStatus || "Active").trim();
@@ -4282,66 +4363,52 @@ function planRenterProfileAccountSync({
   if (!normUid || !cleanName || !cleanMobile10) {
     return { action: "skip", reason: "incomplete_profile", toastMessage: "" };
   }
-  const existing = findExistingAccountByUniqueId(existingUsers, normUid);
-  if (!existing) {
-    const nextUserId = generateNextUserId(existingUsers, "renter");
-    const activeFlats = addFlatToActiveFlats([], cleanProp, cleanFlat);
-    const formattedMobile = `+91 ${cleanMobile10}`;
-    const payload = {
-      userId: nextUserId,
-      name: cleanName,
-      username: cleanMobile10,
-      password: cleanMobile10,
-      role: "renter",
-      isBlocked: false,
-      blocked: false,
-      status: "active",
-      email: "",
-      mobile: formattedMobile,
-      phone: formattedMobile,
-      aadhaar: String(aadhaarNumber || "").trim(),
-      uniqueId: normUid,
-      renterId: normUid,
-      assignedProperty: cleanProp,
-      assignedFlat: cleanFlat,
-      activeFlats,
-    };
-    return {
-      action: "create",
-      userId: nextUserId,
-      payload,
-      toastMessage: `Profile Saved & New Renter Account (${nextUserId}) Created!`,
-    };
+  const existingByUid = findExistingAccountByUniqueId(existingUsers, normUid);
+  const existingByEmail = (existingUsers || []).find(
+    (acc) =>
+      acc &&
+      !(state.deletedUserDocIds && acc.id && state.deletedUserDocIds.has(acc.id)) &&
+      String(acc.email || "").trim().toLowerCase() === normUid.toLowerCase()
+  ) || null;
+  if (existingByUid || existingByEmail) {
+    return { action: "skip", reason: "already_exists", toastMessage: "" };
   }
-  const seedActiveFlats = normalizeActiveFlatsList(
-    existing.activeFlats,
-    existing.assignedProperty,
-    existing.assignedFlat,
-    Boolean(existing.isBlocked)
-  );
-  const nextActiveFlats = addFlatToActiveFlats(seedActiveFlats, cleanProp, cleanFlat);
-  const existingUserId = String(existing.userId || existing.renterId || normUid).trim();
-  const updates = {
-    assignedProperty: cleanProp || existing.assignedProperty || "",
-    assignedFlat: cleanFlat || existing.assignedFlat || "",
-    activeFlats: nextActiveFlats,
+  const historySet = loadAutoCreatedAccountUniqueIds();
+  if (createdUniqueIdsHistory && typeof createdUniqueIdsHistory[Symbol.iterator] === "function") {
+    for (const hUid of createdUniqueIdsHistory) {
+      const hNorm = normalizeUniqueIdForAccount(hUid);
+      if (hNorm) historySet.add(hNorm);
+    }
+  }
+  if (historySet.has(normUid)) {
+    return { action: "skip", reason: "already_created_previously", toastMessage: "" };
+  }
+  const nextUserId = generateNextUserId(existingUsers, "renter");
+  const activeFlats = addFlatToActiveFlats([], cleanProp, cleanFlat);
+  const formattedMobile = `+91 ${cleanMobile10}`;
+  const payload = {
+    userId: nextUserId,
+    name: cleanName,
+    password: cleanMobile10,
+    role: "renter",
     isBlocked: false,
+    blocked: false,
+    status: "active",
+    email: normUid,
+    mobile: formattedMobile,
+    phone: formattedMobile,
+    aadhaar: String(aadhaarNumber || "").trim(),
     uniqueId: normUid,
     renterId: normUid,
+    assignedProperty: cleanProp,
+    assignedFlat: cleanFlat,
+    activeFlats,
   };
-  if (aadhaarNumber && String(aadhaarNumber).trim()) {
-    updates.aadhaar = String(aadhaarNumber).trim();
-  }
-  if (cleanMobile10) {
-    updates.mobile = `+91 ${cleanMobile10}`;
-    updates.phone = `+91 ${cleanMobile10}`;
-  }
   return {
-    action: "sync",
-    existingId: existing.id,
-    userId: existingUserId,
-    updates,
-    toastMessage: `Profile Saved & Existing Account (${existingUserId}) Synced/Activated!`,
+    action: "create",
+    userId: nextUserId,
+    payload,
+    toastMessage: `Profile Saved & New Renter Account (${nextUserId}) Created!`,
   };
 }
 
@@ -4432,22 +4499,12 @@ function planRenterShiftLifecycle({
   };
 }
 
-function isUsernameTaken(accounts, candidate, excludeId) {
+function isEmailTaken(accounts, candidate, excludeId) {
   const norm = String(candidate || "").trim().toLowerCase();
   if (!norm) return false;
-  return (accounts || []).some(
-    (acc) => acc.id !== excludeId && String(acc.username || "").trim().toLowerCase() === norm
-  );
-}
-
-function isEmailTaken(accounts, candidate, excludeId, excludeUsername) {
-  const norm = String(candidate || "").trim().toLowerCase();
-  if (!norm) return false;
-  const normExUser = String(excludeUsername || "").trim().toLowerCase();
   return (accounts || []).some((acc) => {
     if (!acc) return false;
     if (excludeId && acc.id === excludeId) return false;
-    if (normExUser && String(acc.username || "").trim().toLowerCase() === normExUser) return false;
     return String(acc.email || "").trim().toLowerCase() === norm;
   });
 }
@@ -4455,12 +4512,12 @@ function isEmailTaken(accounts, candidate, excludeId, excludeUsername) {
 function validateCreateUserInput(input) {
   const errors = {};
   const trimmedName = String(input.name || "").trim();
-  const trimmedEmail = String(input.email ?? input.username ?? "").trim().toLowerCase();
+  const trimmedEmail = String(input.email ?? "").trim().toLowerCase();
   if (trimmedName.length < 2) errors.name = "Full name must be at least 2 characters.";
   if (!trimmedEmail) {
     errors.email = "Email ID is required. Please enter a valid Email ID.";
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
-    errors.email = "Please enter a valid Email ID.";
+  } else if (/\s/.test(trimmedEmail)) {
+    errors.email = "Email ID cannot contain spaces.";
   }
   if (String(input.password || "").length < 6) {
     errors.password = "Password must be at least 6 characters.";
@@ -4469,8 +4526,8 @@ function validateCreateUserInput(input) {
   return { valid: Object.keys(errors).length === 0, errors };
 }
 
-function normalizeSessionKey(username) {
-  return String(username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_");
+function normalizeSessionKey(identifier) {
+  return String(identifier || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_");
 }
 
 function normalizeThemePreference(value) {
@@ -5657,7 +5714,7 @@ function buildActiveRenterVerificationCards(
         : null;
       rentersMap.set(uid, {
         uniqueId: uid,
-        renterName: String(flatMatch?.renterName || u.name || u.username || uid).trim(),
+        renterName: String(flatMatch?.renterName || u.name || uid).trim(),
         propertyId: propMatch?.id || flatMatch?.propertyId || u.propertyId || "",
         propertyName: propMatch?.name || u.assignedProperty || "",
         flatId: flatMatch?.id || u.flatId || "",

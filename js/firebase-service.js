@@ -74,7 +74,8 @@ function hydrateFirebaseStateFromSessionCache() {
     }
   } else if (state.session && typeof normalizeSessionKey === "function") {
     const localMap = loadLocalFallback(STORAGE_KEYS.USER_THEME_MAP, {});
-    const localTheme = normalizeThemePreference(localMap[normalizeSessionKey(state.session.username)]);
+    const sessionKey = normalizeSessionKey(resolveAccountSessionIdentity(state.session));
+    const localTheme = normalizeThemePreference(localMap[sessionKey]);
     if (localTheme) {
       state.activeTheme = localTheme;
       status.hasTheme = true;
@@ -389,40 +390,32 @@ function mapDocToManagedUser(id, data) {
       ? data.Email.trim()
       : typeof data.emailAddress === "string" && data.emailAddress.trim()
       ? data.emailAddress.trim()
+      : typeof data.loginId === "string" && data.loginId.trim()
+      ? data.loginId.trim()
       : "";
-  const rawUsername =
-    (typeof data.username === "string" && data.username.trim()) ||
-    (typeof data.userName === "string" && data.userName.trim()) ||
-    (typeof data.Username === "string" && data.Username.trim()) ||
-    (typeof data.loginUsername === "string" && data.loginUsername.trim()) ||
-    (typeof data.loginId === "string" && data.loginId.trim()) ||
-    (rawEmail ? rawEmail.split("@")[0].trim() : "");
-  const rawName =
-    (typeof data.name === "string" && data.name.trim()) ||
-    (typeof data.fullName === "string" && data.fullName.trim()) ||
-    (typeof data.displayName === "string" && data.displayName.trim()) ||
-    (typeof data.renterName === "string" && data.renterName.trim()) ||
-    rawUsername ||
+  const rawUniqueId =
+    (typeof data.uniqueId === "string" && data.uniqueId.trim()) ||
+    (typeof data.renterUniqueId === "string" && data.renterUniqueId.trim()) ||
+    (typeof data.renterId === "string" && data.renterId.trim()) ||
     "";
   const rawUserId =
     (typeof data.userId === "string" && data.userId.trim()) ||
     (typeof data.user_id === "string" && data.user_id.trim()) ||
     (typeof data.UserID === "string" && data.UserID.trim()) ||
     deriveFallbackUserId(id, role);
-  const rawUniqueId =
-    (typeof data.uniqueId === "string" && data.uniqueId.trim()) ||
-    (typeof data.renterUniqueId === "string" && data.renterUniqueId.trim()) ||
-    (typeof data.renterId === "string" && data.renterId.trim()) ||
+  const rawName =
+    (typeof data.name === "string" && data.name.trim()) ||
+    (typeof data.fullName === "string" && data.fullName.trim()) ||
+    (typeof data.displayName === "string" && data.displayName.trim()) ||
+    (typeof data.renterName === "string" && data.renterName.trim()) ||
+    rawEmail ||
+    rawUniqueId ||
+    rawUserId ||
     "";
-  const fallbackUsername =
-    rawUsername ||
-    (rawUniqueId ? rawUniqueId.toLowerCase() : "") ||
-    (rawUserId ? rawUserId.toLowerCase() : "");
   return {
     id,
     userId: rawUserId,
-    name: rawName || fallbackUsername,
-    username: fallbackUsername,
+    name: rawName,
     password:
       (typeof data.password === "string" && data.password) ||
       (typeof data.Password === "string" && data.Password) ||
@@ -485,17 +478,17 @@ function mergeManagedUserCollections(primaryDocs, fallbackDocs) {
   const byId = new Map();
   const seenIdentityKeys = new Set();
   const addUser = (u) => {
-    if (!u || (!u.username && !u.name && !u.userId && !u.uniqueId)) return;
+    if (!u || (!u.email && !u.name && !u.userId && !u.uniqueId)) return;
     if (state.deletedUserDocIds && state.deletedUserDocIds.has(u.id)) return;
     const idKey = String(u.id || "").trim();
-    const unameKey = String(u.username || "").trim().toLowerCase();
+    const emailKey = String(u.email || "").trim().toLowerCase();
     const uidKey = String(u.uniqueId || u.userId || "").trim().toUpperCase();
     if (idKey && byId.has(idKey)) return;
-    if (unameKey && seenIdentityKeys.has(`u:${unameKey}`)) return;
+    if (emailKey && seenIdentityKeys.has(`e:${emailKey}`)) return;
     if (uidKey && seenIdentityKeys.has(`id:${uidKey}`)) return;
     if (idKey) byId.set(idKey, u);
     else byId.set(`anon_${byId.size}`, u);
-    if (unameKey) seenIdentityKeys.add(`u:${unameKey}`);
+    if (emailKey) seenIdentityKeys.add(`e:${emailKey}`);
     if (uidKey) seenIdentityKeys.add(`id:${uidKey}`);
   };
   for (const u of primaryDocs || []) addUser(u);
@@ -523,7 +516,7 @@ function subscribeFirebaseAdmins(onUpdate) {
         snap.forEach((d) => {
           if (state.deletedUserDocIds && state.deletedUserDocIds.has(d.id)) return;
           const mapped = mapDocToManagedUser(d.id, d.data() || {});
-          if (mapped.username || mapped.name) next.push(mapped);
+          if (mapped.email || mapped.name || mapped.userId) next.push(mapped);
         });
         primaryList = next;
         emitMerged();
@@ -537,7 +530,7 @@ function subscribeFirebaseAdmins(onUpdate) {
         snap.forEach((d) => {
           if (state.deletedUserDocIds && state.deletedUserDocIds.has(d.id)) return;
           const mapped = mapDocToManagedUser(d.id, d.data() || {});
-          if (mapped.username || mapped.name) next.push(mapped);
+          if (mapped.email || mapped.name || mapped.userId) next.push(mapped);
         });
         fallbackList = next;
         emitMerged();
@@ -570,7 +563,7 @@ async function fetchFirebaseUsers(fallbackUsers) {
         const targetArr = idx === 0 ? primaryDocs : fallbackDocs;
         res.value.forEach((d) => {
           const mapped = mapDocToManagedUser(d.id, d.data() || {});
-          if (mapped.username || mapped.name) targetArr.push(mapped);
+          if (mapped.email || mapped.name || mapped.userId) targetArr.push(mapped);
         });
       }
     });
@@ -594,46 +587,31 @@ async function fetchFirebaseUsers(fallbackUsers) {
   }
 }
 
-async function lookupFirebaseUserByUsername(rawUsername) {
-  const db = getFirebaseDb();
-  const normalized = String(rawUsername || "").trim().toLowerCase();
-  if (!db || !normalized) return null;
-  const cols = [FIREBASE_COLLECTIONS.PRIMARY_USERS, FIREBASE_COLLECTIONS.FALLBACK_USERS];
-  const results = await Promise.allSettled(
-    cols.map((colName) =>
-      withFastFirestoreTimeout(
-        getDocs(query(collection(db, colName), where("username", "==", normalized))),
-        900
-      )
-    )
-  );
-  for (const res of results) {
-    if (res.status === "fulfilled" && res.value && !res.value.empty) {
-      const first = res.value.docs[0];
-      return mapDocToManagedUser(first.id, first.data());
-    }
-  }
-  return null;
-}
-
 async function lookupFirebaseUserByEmail(rawEmail) {
   const db = getFirebaseDb();
   const trimmed = String(rawEmail || "").trim();
   const normalized = trimmed.toLowerCase();
+  const upper = trimmed.toUpperCase();
   if (!db || !normalized) return [];
   const cols = [FIREBASE_COLLECTIONS.PRIMARY_USERS, FIREBASE_COLLECTIONS.FALLBACK_USERS];
+  const variants = Array.from(new Set([normalized, trimmed, upper].filter(Boolean)));
   const queries = [];
   for (const colName of cols) {
-    queries.push(withFastFirestoreTimeout(getDocs(query(collection(db, colName), where("email", "==", normalized))), 900));
-    if (trimmed !== normalized) {
-      queries.push(withFastFirestoreTimeout(getDocs(query(collection(db, colName), where("email", "==", trimmed))), 900));
+    for (const v of variants) {
+      queries.push(withFastFirestoreTimeout(getDocs(query(collection(db, colName), where("email", "==", v))), 900));
     }
   }
   const results = await Promise.allSettled(queries);
   const matches = [];
+  const seen = new Set();
   for (const res of results) {
     if (res.status === "fulfilled" && res.value && !res.value.empty) {
-      res.value.forEach((d) => matches.push(mapDocToManagedUser(d.id, d.data())));
+      res.value.forEach((d) => {
+        if (!seen.has(d.id)) {
+          seen.add(d.id);
+          matches.push(mapDocToManagedUser(d.id, d.data()));
+        }
+      });
     }
   }
   return matches;
@@ -651,8 +629,7 @@ async function createFirebaseUser(user) {
         : []);
   const payload = {
     userId: user.userId,
-    name: user.name.trim(),
-    username: user.username.trim().toLowerCase(),
+    name: String(user.name || "").trim(),
     password: user.password,
     role: user.role,
     isBlocked: isBlockedFlag,
@@ -742,20 +719,23 @@ async function lookupFirebaseUsersByUniqueId(rawUniqueId) {
 }
 
 async function buildMergedLiveUserPoolForUniqueId(rawUniqueId) {
-  const [liveAll, directMatches] = await Promise.all([
+  const normUid = normalizeUniqueIdForAccount(rawUniqueId);
+  const [liveAll, directUidMatches, directEmailMatches] = await Promise.all([
     fetchFirebaseUsers(state.users).catch(() => state.users || []),
-    lookupFirebaseUsersByUniqueId(rawUniqueId).catch(() => []),
+    lookupFirebaseUsersByUniqueId(normUid).catch(() => []),
+    normUid ? lookupFirebaseUserByEmail(normUid).catch(() => []) : Promise.resolve([]),
   ]);
   const merged = new Map();
   for (const u of [
-    ...(directMatches || []),
+    ...(directUidMatches || []),
+    ...(directEmailMatches || []),
     ...(liveAll || []),
     ...(state.users || []),
     ...loadLocalFallback(STORAGE_KEYS.LOCAL_USERS, []),
   ]) {
     if (!u) continue;
     if (u.id && state.deletedUserDocIds?.has(u.id)) continue;
-    const key = u.id || `${u.username || ""}_${u.userId || ""}`;
+    const key = u.id || `${u.email || ""}_${u.userId || ""}`;
     if (!merged.has(key)) merged.set(key, u);
   }
   const pool = Array.from(merged.values());
@@ -764,6 +744,59 @@ async function buildMergedLiveUserPoolForUniqueId(rawUniqueId) {
     saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
   }
   return pool;
+}
+
+async function fetchAutoCreatedAccountUniqueIdsFromFirestore() {
+  const localSet = loadAutoCreatedAccountUniqueIds();
+  const db = getFirebaseDb();
+  if (!db) return localSet;
+  try {
+    const snap = await withFastFirestoreTimeout(
+      getDoc(doc(db, FIREBASE_COLLECTIONS.APP_CONFIG, "auto_created_renter_accounts")),
+      1200
+    );
+    if (snap && snap.exists()) {
+      const data = snap.data() || {};
+      const list = Array.isArray(data.createdUniqueIds) ? data.createdUniqueIds : [];
+      for (const id of list) {
+        const norm = normalizeUniqueIdForAccount(id);
+        if (norm) localSet.add(norm);
+      }
+      saveAutoCreatedAccountUniqueIds(Array.from(localSet));
+    }
+  } catch {}
+  return localSet;
+}
+
+async function saveAutoCreatedAccountUniqueIdToFirestore(rawUid) {
+  const normUid = normalizeUniqueIdForAccount(rawUid);
+  if (!normUid) return;
+  const updatedList = markUniqueIdAutoAccountCreated(normUid);
+  const db = getFirebaseDb();
+  if (!db) return;
+  try {
+    const ref = doc(db, FIREBASE_COLLECTIONS.APP_CONFIG, "auto_created_renter_accounts");
+    const existingSnap = await withFastFirestoreTimeout(getDoc(ref), 1200).catch(() => null);
+    const existingList =
+      existingSnap && existingSnap.exists() && Array.isArray(existingSnap.data()?.createdUniqueIds)
+        ? existingSnap.data().createdUniqueIds
+        : [];
+    const combined = Array.from(
+      new Set([...existingList, ...updatedList, normUid].map((x) => normalizeUniqueIdForAccount(x)).filter(Boolean))
+    );
+    await withFastFirestoreTimeout(
+      setDoc(
+        ref,
+        {
+          createdUniqueIds: combined,
+          updatedAtMs: Date.now(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
+      1200
+    );
+  } catch {}
 }
 
 function collectOtherActiveFlatsForUniqueId(uniqueId, excludeFlatId = "") {
@@ -799,7 +832,10 @@ async function syncRenterLifetimeFirebaseAccountOnProfileSave({
   if (!normUid || !String(renterName || "").trim() || !cleanMobile10 || renterStatus === "Left" || renterStatus === "Vacant") {
     return { status: "skipped", toastMessage: "" };
   }
-  const pool = await buildMergedLiveUserPoolForUniqueId(normUid);
+  const [pool, historySet] = await Promise.all([
+    buildMergedLiveUserPoolForUniqueId(normUid),
+    fetchAutoCreatedAccountUniqueIdsFromFirestore(),
+  ]);
   const plan = planRenterProfileAccountSync({
     uniqueId: normUid,
     renterName,
@@ -809,22 +845,14 @@ async function syncRenterLifetimeFirebaseAccountOnProfileSave({
     flatName,
     renterStatus,
     existingUsers: pool,
+    createdUniqueIdsHistory: historySet,
   });
   if (plan.action === "create") {
     const created = await createFirebaseUser(plan.payload);
     state.users = [created, ...(state.users || []).filter((u) => u && u.id !== created.id)];
     saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
+    await saveAutoCreatedAccountUniqueIdToFirestore(normUid);
     return { status: "created", userId: created.userId, user: created, toastMessage: plan.toastMessage };
-  }
-  if (plan.action === "sync") {
-    await updateFirebaseUser(plan.existingId, plan.updates);
-    state.users = (state.users || []).map((u) =>
-      u && u.id === plan.existingId
-        ? { ...u, ...plan.updates, blocked: false, status: "active" }
-        : u
-    );
-    saveLocalFallback(STORAGE_KEYS.LOCAL_USERS, state.users);
-    return { status: "synced", userId: plan.userId, toastMessage: plan.toastMessage };
   }
   return { status: "skipped", toastMessage: "" };
 }
@@ -930,12 +958,6 @@ async function syncRenterReturnOrRenewalToFirebaseAccount({
     uniqueId: normUid,
     renterId: normUid,
   };
-  const cleanMobile10 = extractClean10DigitMobile(mobileNumber);
-  if (cleanMobile10) {
-    updates.mobile = `+91 ${cleanMobile10}`;
-    updates.phone = `+91 ${cleanMobile10}`;
-  }
-  if (aadhaarNumber && String(aadhaarNumber).trim()) updates.aadhaar = String(aadhaarNumber).trim();
   await updateFirebaseUser(existing.id, updates);
   state.users = (state.users || []).map((u) =>
     u && u.id === existing.id
@@ -996,12 +1018,12 @@ const khSingleDeviceSession = (() => {
   let activeUserKey = "";
   let activeSessionId = "";
 
-  function getUserKey(username) {
-    return String(username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_");
+  function getUserKey(sessionIdentity) {
+    return String(sessionIdentity || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_");
   }
 
-  function getSessionDocRef(db, username) {
-    const key = getUserKey(username);
+  function getSessionDocRef(db, sessionIdentity) {
+    const key = getUserKey(sessionIdentity);
     if (!db || !key) return null;
     return doc(db, FIREBASE_COLLECTIONS.APP_CONFIG, `active_session_${key}`);
   }
@@ -1102,9 +1124,9 @@ const khSingleDeviceSession = (() => {
     return localClean !== remoteClean;
   }
 
-  async function fetchRemoteActiveSessionId(username) {
+  async function fetchRemoteActiveSessionId(sessionIdentity) {
     const db = getFirebaseDb();
-    const ref = getSessionDocRef(db, username);
+    const ref = getSessionDocRef(db, sessionIdentity);
     if (!ref) return null;
     try {
       const snap = await withFastFirestoreTimeout(getDoc(ref), 3500);
@@ -1115,17 +1137,17 @@ const khSingleDeviceSession = (() => {
     return null;
   }
 
-  async function writeRemoteActiveSession(username, sessionId, deviceId, deviceInfo) {
+  async function writeRemoteActiveSession(sessionIdentity, sessionId, deviceId, deviceInfo) {
     const cleanId = String(sessionId || "").trim();
-    const normalizedUser = String(username || "").trim().toLowerCase();
+    const normalizedIdentity = String(sessionIdentity || "").trim().toLowerCase();
     const db = getFirebaseDb();
-    const ref = getSessionDocRef(db, normalizedUser);
+    const ref = getSessionDocRef(db, normalizedIdentity);
     if (!ref || !cleanId) return { ok: false };
     try {
       await setDoc(
         ref,
         {
-          username: normalizedUser,
+          accountEmail: normalizedIdentity,
           activeSessionId: cleanId,
           deviceId: String(deviceId || ""),
           deviceInfo: String(deviceInfo || ""),
@@ -1140,11 +1162,11 @@ const khSingleDeviceSession = (() => {
     }
   }
 
-  async function clearRemoteActiveSessionIfOwner(username, expectedSessionId) {
+  async function clearRemoteActiveSessionIfOwner(sessionIdentity, expectedSessionId) {
     const expected = String(expectedSessionId || "").trim();
-    const normalizedUser = String(username || "").trim().toLowerCase();
+    const normalizedIdentity = String(sessionIdentity || "").trim().toLowerCase();
     const db = getFirebaseDb();
-    const ref = getSessionDocRef(db, normalizedUser);
+    const ref = getSessionDocRef(db, normalizedIdentity);
     if (!ref || !expected) return false;
     try {
       const snap = await getDoc(ref);
@@ -1155,7 +1177,7 @@ const khSingleDeviceSession = (() => {
       await setDoc(
         ref,
         {
-          username: normalizedUser,
+          accountEmail: normalizedIdentity,
           activeSessionId: null,
           deviceId: null,
           clearedAtMs: Date.now(),
@@ -1169,8 +1191,8 @@ const khSingleDeviceSession = (() => {
     }
   }
 
-  function attachListener(username, sessionId, onKicked) {
-    const userKey = getUserKey(username);
+  function attachListener(sessionIdentity, sessionId, onKicked) {
+    const userKey = getUserKey(sessionIdentity);
     const cleanId = String(sessionId || "").trim() || readLocalSessionId();
     if (!userKey || !cleanId) return () => {};
     if (activeUnsub && activeUserKey === userKey && activeSessionId === cleanId) {
@@ -1178,7 +1200,7 @@ const khSingleDeviceSession = (() => {
     }
     unsubscribe();
     const db = getFirebaseDb();
-    const ref = getSessionDocRef(db, username);
+    const ref = getSessionDocRef(db, sessionIdentity);
     if (!ref) return () => {};
 
     activeUserKey = userKey;
@@ -1199,7 +1221,7 @@ const khSingleDeviceSession = (() => {
         setKickedFlag();
         if (typeof onKicked === "function") {
           onKicked({
-            username: String(username || "").trim(),
+            email: String(sessionIdentity || "").trim(),
             localSessionId: cleanId,
             remoteSessionId: remoteId,
           });
@@ -1226,18 +1248,18 @@ const khSingleDeviceSession = (() => {
     try { window.sessionStorage.removeItem(STORAGE_KEYS.FLASH_TOAST); } catch {}
   }
 
-  async function migrateUsernameKey(oldUsername, newUsername, sessionId, deviceId, deviceInfo, onKicked) {
-    const oldKey = getUserKey(oldUsername);
-    const newKey = getUserKey(newUsername);
+  async function migrateSessionIdentityKey(oldIdentity, newIdentity, sessionId, deviceId, deviceInfo, onKicked) {
+    const oldKey = getUserKey(oldIdentity);
+    const newKey = getUserKey(newIdentity);
     const cleanId = String(sessionId || "").trim() || readLocalSessionId();
     if (!cleanId || !newKey || oldKey === newKey) return;
     unsubscribe();
-    await writeRemoteActiveSession(newUsername, cleanId, deviceId, deviceInfo);
+    await writeRemoteActiveSession(newIdentity, cleanId, deviceId, deviceInfo);
     if (oldKey) {
-      await clearRemoteActiveSessionIfOwner(oldUsername, cleanId);
+      await clearRemoteActiveSessionIfOwner(oldIdentity, cleanId);
     }
     if (typeof onKicked === "function") {
-      attachListener(newUsername, cleanId, onKicked);
+      attachListener(newIdentity, cleanId, onKicked);
     }
   }
 
@@ -1258,7 +1280,7 @@ const khSingleDeviceSession = (() => {
     clearRemoteActiveSessionIfOwner,
     attachListener,
     cleanupLocalOnly,
-    migrateUsernameKey,
+    migrateSessionIdentityKey,
   };
 })();
 
@@ -1353,10 +1375,10 @@ function shouldAutoLogoutDeletedSession(session, liveUsersList, hadSeenUserInLis
   return !matched;
 }
 
-function subscribeFirebaseUserBlockStatus(userDocId, username, onBlockedChange, onAccountDeleted = null) {
+function subscribeFirebaseUserBlockStatus(userDocId, userEmail, onBlockedChange, onAccountDeleted = null) {
   const db = getFirebaseDb();
   if (!db) return () => {};
-  const normalized = String(username || "").trim().toLowerCase();
+  const normalized = String(userEmail || "").trim().toLowerCase();
   const unsubs = [];
   const cols = [FIREBASE_COLLECTIONS.PRIMARY_USERS, FIREBASE_COLLECTIONS.FALLBACK_USERS];
   const docExistsByCol = {};
@@ -1411,7 +1433,7 @@ function subscribeFirebaseUserBlockStatus(userDocId, username, onBlockedChange, 
   if (normalized) {
     for (const colName of cols) {
       try {
-        const q = query(collection(db, colName), where("username", "==", normalized));
+        const q = query(collection(db, colName), where("email", "==", normalized));
         unsubs.push(
           onSnapshot(
             q,
@@ -1443,9 +1465,9 @@ function subscribeFirebaseUserBlockStatus(userDocId, username, onBlockedChange, 
   };
 }
 
-async function saveFirebaseUserTheme(userDocId, username, theme) {
-  const key = normalizeSessionKey(username);
-  const normalizedUser = String(username || "").trim().toLowerCase();
+async function saveFirebaseUserTheme(userDocId, sessionIdentity, theme) {
+  const key = normalizeSessionKey(sessionIdentity);
+  const normalizedIdentity = String(sessionIdentity || "").trim().toLowerCase();
   khSessionCacheWrite(KH_SESSION_CACHE_KEYS.THEME, theme);
   try {
     const map = loadLocalFallback(STORAGE_KEYS.USER_THEME_MAP, {});
@@ -1459,7 +1481,7 @@ async function saveFirebaseUserTheme(userDocId, username, theme) {
       setDoc(
         doc(db, FIREBASE_COLLECTIONS.APP_CONFIG, `user_prefs_${key}`),
         {
-          username: normalizedUser,
+          accountEmail: normalizedIdentity,
           themePreference: theme,
           updatedAtMs: Date.now(),
           updatedAt: serverTimestamp(),
@@ -1483,8 +1505,8 @@ async function saveFirebaseUserTheme(userDocId, username, theme) {
   await Promise.allSettled(writes);
 }
 
-async function fetchFirebaseUserTheme(userDocId, username) {
-  const key = normalizeSessionKey(username);
+async function fetchFirebaseUserTheme(userDocId, sessionIdentity) {
+  const key = normalizeSessionKey(sessionIdentity);
   const db = getFirebaseDb();
   if (db) {
     try {
@@ -2444,11 +2466,21 @@ function generatePasswordResetToken(customCrypto) {
   return out.slice(0, 64);
 }
 
-function buildPasswordResetLink(token, baseUrl = FORGOT_PASSWORD_RESET_BASE_URL) {
-  const cleanBase = String(baseUrl || "https://voxiodev.github.io/KirayaHub-Forget-Password/")
-    .trim()
-    .replace(/\/?$/, "/");
-  return `${cleanBase}?token=${encodeURIComponent(String(token || "").trim())}`;
+function buildPasswordResetLink(token, baseUrl = FORGOT_PASSWORD_RESET_BASE_URL, email = "") {
+  const rawBase = String(baseUrl || "https://voxiodev.github.io/KirayaHub-Forget-Password/").trim();
+  const cleanBase = rawBase.includes("?") ? rawBase : rawBase.replace(/\/?$/, "/");
+  const cleanToken = String(token || "").trim();
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const params = [];
+  if (cleanToken) {
+    params.push(`token=${encodeURIComponent(cleanToken)}`);
+  }
+  if (cleanEmail) {
+    params.push(`email=${encodeURIComponent(cleanEmail)}`);
+  }
+  if (params.length === 0) return cleanBase;
+  const separator = cleanBase.includes("?") ? (/[?&]$/.test(cleanBase) ? "" : "&") : "?";
+  return `${cleanBase}${separator}${params.join("&")}`;
 }
 
 function constantTimeStringEqual(a, b) {
@@ -2721,7 +2753,11 @@ async function verifyPasswordRecoveryOtpAndSendLink(rawEmail, enteredOtp, deps =
     return { ok: false, error: FORGOT_PASSWORD_ERRORS.DB_UNAVAILABLE };
   }
 
-  const resetLink = buildPasswordResetLink(token, deps.resetBaseUrl || FORGOT_PASSWORD_RESET_BASE_URL);
+  const resetLink = buildPasswordResetLink(
+    token,
+    deps.resetBaseUrl || FORGOT_PASSWORD_RESET_BASE_URL,
+    normalizedEmail
+  );
   try {
     await sendPasswordRecoveryAppsScriptEmail(
       {

@@ -68,6 +68,7 @@ const STORAGE_KEYS = {
   DRIVE_MONITOR_PREFS: "kirayahub_drive_monitor_prefs_v1",
   LOCAL_USERS: "kirayahub_part_a_users_cache_v3",
   DELETED_USER_RECORDS: "kirayahub_deleted_user_records_v1",
+  AUTO_CREATED_RENTER_UIDS: "kirayahub_auto_created_renter_uids_v1",
   LOCAL_LOGIN_LOGS: "kirayahub_part_a_login_logs_v3",
   RENT_SCHEDULES: "kirayahub_rent_schedules_v1",
   FLAT_RATES: "kirayahub_flat_rates_v1",
@@ -114,7 +115,6 @@ const ACCOUNT_BLOCKED_MESSAGE = "Your account is blocked.";
 const DUPLICATE_USER_ID_MESSAGE =
   "This User ID already exists, please choose or generate a unique ID";
 
-const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
 const VALID_ROLES = new Set(["admin", "renter", "manager", "viewer"]);
 const ROLE_PREFIX_MAP = { admin: "ADM", renter: "RNT", manager: "MGR", viewer: "VWR" };
 
@@ -416,6 +416,15 @@ function resolveRememberSessionFlag(sess, opts = {}) {
   return false;
 }
 
+function hasValidSessionIdentity(parsed) {
+  if (!parsed || typeof parsed !== "object") return false;
+  return Boolean(
+    (typeof parsed.email === "string" && parsed.email.trim()) ||
+    (typeof parsed.id === "string" && parsed.id.trim()) ||
+    (typeof parsed.userId === "string" && parsed.userId.trim())
+  );
+}
+
 function loadSavedSession() {
   try {
     if (window.localStorage.getItem(STORAGE_KEYS.KICKED_FLAG) === "1") {
@@ -426,7 +435,7 @@ function loadSavedSession() {
     const localRaw = window.localStorage.getItem(STORAGE_KEYS.SESSION);
     if (localRaw) {
       const parsed = JSON.parse(localRaw);
-      if (parsed && typeof parsed.username === "string" && parsed.username.trim()) {
+      if (hasValidSessionIdentity(parsed)) {
         if (parsed.rememberSession === false || parsed.persistenceMode === "session") {
           window.localStorage.removeItem(STORAGE_KEYS.SESSION);
           window.localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
@@ -434,6 +443,7 @@ function loadSavedSession() {
           const storedLocalSessionId = String(window.localStorage.getItem(STORAGE_KEYS.SESSION_ID) || "").trim();
           const resolvedLocalId = storedLocalSessionId || String(parsed.sessionToken || "").trim();
           if (resolvedLocalId) {
+            delete parsed.username;
             parsed.sessionToken = resolvedLocalId;
             parsed.rememberSession = true;
             parsed.persistenceMode = "local";
@@ -447,10 +457,11 @@ function loadSavedSession() {
     const sessionRaw = window.sessionStorage.getItem(STORAGE_KEYS.SESSION_BACKUP);
     if (sessionRaw) {
       const parsed = JSON.parse(sessionRaw);
-      if (parsed && typeof parsed.username === "string" && parsed.username.trim()) {
+      if (hasValidSessionIdentity(parsed)) {
         const storedTabSessionId = String(window.sessionStorage.getItem(STORAGE_KEYS.SESSION_ID) || "").trim();
         const resolvedTabId = storedTabSessionId || String(parsed.sessionToken || "").trim();
         if (resolvedTabId) {
+          delete parsed.username;
           parsed.sessionToken = resolvedTabId;
           parsed.rememberSession = false;
           parsed.persistenceMode = "session";
@@ -594,6 +605,7 @@ const state = {
   settingsOpen: false,
   createUserMatchedRecord: null,
   deletedUserDocIds: new Set(),
+  autoCreatedAccountUids: new Set(),
   settingsTab: "createUser",
   createUserRole: "renter",
   registerRoleFilter: "admin",
@@ -675,7 +687,7 @@ const state = {
   driveMonitorSyncedCount: 0,
   driveMonitorError: null,
   processedDriveFileIds: new Set(),
-  loginUsername: "",
+  loginEmail: "",
   loginPassword: "",
   loginShowPassword: false,
   loginRememberSession: false,

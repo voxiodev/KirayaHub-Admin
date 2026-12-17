@@ -31,11 +31,10 @@ function loadProfileHelpers(initialState = {}) {
   };
 }
 
-test("validatePersonalDetailsInput requires a valid Email ID as an important field", () => {
+test("validatePersonalDetailsInput requires a valid Email ID as an important field and omits username", () => {
   const { validatePersonalDetailsInput } = loadProfileHelpers();
   const blank = validatePersonalDetailsInput({
     name: "Abhishek",
-    username: "admin",
     email: "",
     mobile: "9876543210",
   });
@@ -44,50 +43,41 @@ test("validatePersonalDetailsInput requires a valid Email ID as an important fie
 
   const valid = validatePersonalDetailsInput({
     name: "Abhishek",
-    username: "admin",
     email: "abhishek@gmail.com",
     mobile: "9876543210",
   });
   assert.equal(valid.ok, true);
   assert.equal(valid.cleaned.email, "abhishek@gmail.com");
   assert.equal(valid.cleaned.name, "Abhishek");
-  assert.equal(valid.cleaned.username, "admin");
+  assert.equal("username" in valid.cleaned, false);
   assert.equal(valid.cleaned.mobile, "9876543210");
 });
 
-test("validatePersonalDetailsInput succeeds when username is omitted from Personal Details form", () => {
+test("validatePersonalDetailsInput rejects spaces in Email ID and accepts plain IDs like 115", () => {
   const { validatePersonalDetailsInput } = loadProfileHelpers();
-  const res = validatePersonalDetailsInput({
+  const badSpaces = validatePersonalDetailsInput({
     name: "Abhishek",
-    email: "abhishek@gmail.com",
-    mobile: "9876543210",
-  });
-  assert.equal(res.ok, true);
-  assert.equal(res.cleaned.name, "Abhishek");
-  assert.equal(res.cleaned.email, "abhishek@gmail.com");
-  assert.equal(res.cleaned.mobile, "9876543210");
-  assert.equal("username" in res.cleaned, false);
-});
-
-test("validatePersonalDetailsInput still rejects malformed non-empty Email ID and accepts valid ones", () => {
-  const { validatePersonalDetailsInput } = loadProfileHelpers();
-  const bad = validatePersonalDetailsInput({
-    name: "Abhishek",
-    username: "admin",
-    email: "not-an-email",
+    email: "not valid",
     mobile: "",
   });
-  assert.equal(bad.ok, false);
-  assert.match(bad.error, /valid Email ID/i);
+  assert.equal(badSpaces.ok, false);
+  assert.match(badSpaces.error, /Please enter a valid Email ID/i);
 
-  const good = validatePersonalDetailsInput({
+  const goodEmail = validatePersonalDetailsInput({
     name: "Abhishek",
-    username: "admin",
     email: "Admin@Example.com",
     mobile: "",
   });
-  assert.equal(good.ok, true);
-  assert.equal(good.cleaned.email, "admin@example.com");
+  assert.equal(goodEmail.ok, true);
+  assert.equal(goodEmail.cleaned.email, "admin@example.com");
+
+  const goodPlainId = validatePersonalDetailsInput({
+    name: "Abhishek",
+    email: "115",
+    mobile: "",
+  });
+  assert.equal(goodPlainId.ok, true);
+  assert.equal(goodPlainId.cleaned.email, "115");
 });
 
 test("Personal Details form marks Email ID as Important & Required and renders 6-digit OTP verification panel when triggered", () => {
@@ -284,7 +274,7 @@ test("shouldRequireEmailOtpForPersonalDetails skips OTP when email is unchanged 
   assert.equal(shouldRequireEmailOtpForPersonalDetails("", "owner@gmail.com"), true);
 });
 
-test("Edit User ID modal renders Email (#kh-eu-email) as strictly read-only and preserves stored email on save", () => {
+test("Edit User ID modal allows manual editing of Email ID (#kh-eu-email) and Password (#kh-eu-password) without username", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
   const bootstrapCode = fs.readFileSync(path.join(__dirname, "..", "js", "app-bootstrap.js"), "utf8");
   const ctx = vm.createContext({
@@ -296,8 +286,8 @@ test("Edit User ID modal renders Email (#kh-eu-email) as strictly read-only and 
         id: "u_renter_1",
         userId: "USR-002",
         name: "Rohan Das",
-        username: "rohan",
-        email: "rohan@example.com",
+        email: "115",
+        password: "9876543210",
         role: "renter",
       },
     },
@@ -317,9 +307,12 @@ test("Edit User ID modal renders Email (#kh-eu-email) as strictly read-only and 
   });
   vm.runInContext(code, ctx);
   const modalHtml = ctx.renderEditUserModal();
-  assert.match(modalHtml, /<input id="kh-eu-email"[^>]*\breadonly\b[^>]*aria-readonly="true"/);
-  assert.match(modalHtml, /<input id="kh-eu-email"[^>]*cursor-not-allowed/);
-  assert.doesNotMatch(bootstrapCode, /document\.getElementById\("kh-eu-email"\)\?\.value/);
+  assert.match(modalHtml, /<input id="kh-eu-email"[^>]*type="text"[^>]*inputmode="email"/);
+  assert.doesNotMatch(modalHtml, /<input id="kh-eu-email"[^>]*\breadonly\b/);
+  assert.match(modalHtml, /<input id="kh-eu-password"[^>]*value="9876543210"/);
+  assert.doesNotMatch(modalHtml, /<input id="kh-eu-password"[^>]*\breadonly\b/);
+  assert.match(bootstrapCode, /document\.getElementById\("kh-eu-email"\)\?\.value/);
+  assert.match(bootstrapCode, /document\.getElementById\("kh-eu-password"\)\?\.value/);
 });
 
 test("evaluateChangePasswordInput enforces 6-20 character length and exact match validation", () => {
@@ -458,7 +451,7 @@ test("Change Password fields render eye toggle buttons and toggle between passwo
   assert.match(btn2.innerHTML, /data-icon="eye-off"/);
 });
 
-test("renderEditUserModal removes Username input while keeping User ID, Role, Full Name, and readonly Email", () => {
+test("renderEditUserModal removes Username input while keeping User ID, Role, Full Name, editable Email ID, and Password", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
   const ctx = vm.createContext({
     window: {},
@@ -468,8 +461,8 @@ test("renderEditUserModal removes Username input while keeping User ID, Role, Fu
         id: "usr_1",
         userId: "MGR-1001",
         name: "Rohan Das",
-        username: "rohan.mgr",
         email: "rohan@example.com",
+        password: "password123",
         role: "manager",
       },
     },
@@ -489,7 +482,8 @@ test("renderEditUserModal removes Username input while keeping User ID, Role, Fu
   assert.match(modalHtml, /id="kh-eu-userid"/);
   assert.match(modalHtml, /id="kh-eu-role"/);
   assert.match(modalHtml, /id="kh-eu-name"/);
-  assert.match(modalHtml, /id="kh-eu-email"[\s\S]*?readonly/);
+  assert.match(modalHtml, /id="kh-eu-email"/);
+  assert.match(modalHtml, /id="kh-eu-password"/);
 });
 
 test("Register User cards display only Email ID without @username", () => {
@@ -538,7 +532,7 @@ test("Register User cards display only Email ID without @username", () => {
   assert.match(html, />owner@example\.com<\/div>/);
 });
 
-test("Create User form renders Email ID * (#kh-cu-user) instead of Username * and validates Email ID on submit", () => {
+test("Create User form renders Email ID * (#kh-cu-user) allowing plain IDs without @", () => {
   const profileCode = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
   const utilsCode = fs.readFileSync(path.join(__dirname, "..", "js", "utils.js"), "utf8");
   const configCode = fs.readFileSync(path.join(__dirname, "..", "js", "config.js"), "utf8");
@@ -573,17 +567,33 @@ test("Create User form renders Email ID * (#kh-cu-user) instead of Username * an
 
   const html = ctx.renderSettingsTabContent("createUser", { fromProfile: true });
   assert.match(html, /<label[^>]*for="kh-cu-user"[^>]*>Email ID \*<\/label>/);
-  assert.match(html, /<input id="kh-cu-user"[^>]*type="email"/);
+  assert.match(html, /<input id="kh-cu-user"[^>]*type="text"[^>]*inputmode="email"/);
   assert.doesNotMatch(html, />Username \*</);
 
-  const badEmail = ctx.validateCreateUserInput({
+  const plainNumericId = ctx.validateCreateUserInput({
+    name: "Amit Verma",
+    email: "115",
+    password: "password123",
+    role: "renter",
+  });
+  assert.equal(plainNumericId.valid, true);
+
+  const plainTextId = ctx.validateCreateUserInput({
     name: "Amit Verma",
     email: "amit.301",
     password: "password123",
     role: "admin",
   });
-  assert.equal(badEmail.valid, false);
-  assert.match(badEmail.errors.email, /valid Email ID/i);
+  assert.equal(plainTextId.valid, true);
+
+  const spacedId = ctx.validateCreateUserInput({
+    name: "Amit Verma",
+    email: "bad id",
+    password: "password123",
+    role: "admin",
+  });
+  assert.equal(spacedId.valid, false);
+  assert.match(spacedId.errors.email, /spaces/i);
 
   const emptyEmail = ctx.validateCreateUserInput({
     name: "Amit Verma",

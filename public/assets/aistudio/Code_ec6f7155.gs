@@ -6417,6 +6417,9 @@ function handlePasswordRecoveryEmail_(body) {
 
   if (type === "link") {
     var link = String((body && body.link) || "").trim();
+    if (link && !/[?&]email=/i.test(link)) {
+      link += (link.indexOf("?") === -1 ? "?" : (/[?&]$/.test(link) ? "" : "&")) + "email=" + encodeURIComponent(email);
+    }
     if (!/^https:\/\/[a-zA-Z0-9._~:/?#[\]@!$&'()*+,;=%-]+$/.test(link)) {
       return { ok: false, error: "Invalid password reset link." };
     }
