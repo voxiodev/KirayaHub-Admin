@@ -94,7 +94,10 @@ function isCalcDraftReadOnlyLocked() {
   if (!state.calcDraft) return false;
   const flat = state.workspace.flats.find((f) => f.id === state.calcDraft.flatId);
   const flatBills = flat ? state.workspace.bills.filter((b) => b.flatId === flat.id) : [];
-  return resolveCalcMonthState(flat, flatBills, state.calcDraft.billingMonthKey, state.editingBill).isReadOnlyLocked;
+  const monthState = resolveCalcMonthState(flat, flatBills, state.calcDraft.billingMonthKey, state.editingBill);
+  if (monthState.isReadOnlyLocked) return true;
+  if (flat && getRenterProfileAccessState(flat).isVacant && !monthState.isEditingSaved) return true;
+  return false;
 }
 
 function markCalcFieldTouched(field) {
@@ -754,6 +757,9 @@ function renderTabCalculation(property, flat, flatBills) {
   const existingReceipt = calcMonthState.existingBill;
   const isSavedReceiptLocked = calcMonthState.isReadOnlyLocked;
   const isEditingSavedReceipt = calcMonthState.isEditingSaved;
+  const isVacantFlat = getRenterProfileAccessState(flat).isVacant;
+  const isVacantNewReceiptLocked = isVacantFlat && !isEditingSavedReceipt && !existingReceipt;
+  const isCalcFieldsLocked = isSavedReceiptLocked || isVacantNewReceiptLocked;
   if (!existingReceipt && !state.editingBill && !d.carryAmountEdited) {
     const autoCarry = resolveAutoCarryState(carryInfo);
     d.carryType = autoCarry.carryType;
@@ -763,9 +769,10 @@ function renderTabCalculation(property, flat, flatBills) {
   const paidVal = Math.max(0, Number(d.totalPaid) || 0);
   const showCurrentAdvanceDue = paidVal > 0 || totals.closingBalance < 0;
   const carryOnlyVal = Math.abs(Number(d.carryAmount) || 0);
-  const isPastReceiptLocked = isSavedReceiptLocked;
-  const lockInputAttr = isSavedReceiptLocked ? "disabled readonly" : "";
-  const lockDisableAttr = isSavedReceiptLocked ? "disabled" : "";
+  const isPastReceiptLocked = isCalcFieldsLocked;
+  const lockInputAttr = isCalcFieldsLocked ? "disabled readonly" : "";
+  const lockDisableAttr = isCalcFieldsLocked ? "disabled" : "";
+  const vacantDimCls = isVacantNewReceiptLocked ? "opacity-65" : "";
   const meters = [
     {
       key: "elec",
@@ -776,12 +783,12 @@ function renderTabCalculation(property, flat, flatBills) {
       prev: d.elecPrev,
       curr: d.elecCurr,
       rate: d.elecRate,
-      rateEditable: !isSavedReceiptLocked && state.calcElecRateEditable,
+      rateEditable: !isCalcFieldsLocked && state.calcElecRateEditable,
       add: d.elecAdd,
       photo: d.elecPhoto,
       driveLink: d.elecPhotoDriveLink || d.elecPhoto,
       lastRecorded: resolvedPrev.elec,
-      editable: !isSavedReceiptLocked && state.calcElecPrevEditable,
+      editable: !isCalcFieldsLocked && state.calcElecPrevEditable,
       pendingPrev: state.calcPendingPrev.elec,
       calc: totals.electricity,
     },
@@ -794,12 +801,12 @@ function renderTabCalculation(property, flat, flatBills) {
       prev: d.pngPrev,
       curr: d.pngCurr,
       rate: d.pngRate,
-      rateEditable: !isSavedReceiptLocked && state.calcPngRateEditable,
+      rateEditable: !isCalcFieldsLocked && state.calcPngRateEditable,
       add: d.pngAdd,
       photo: d.pngPhoto,
       driveLink: d.pngPhotoDriveLink || d.pngPhoto,
       lastRecorded: resolvedPrev.png,
-      editable: !isSavedReceiptLocked && state.calcPngPrevEditable,
+      editable: !isCalcFieldsLocked && state.calcPngPrevEditable,
       pendingPrev: state.calcPendingPrev.png,
       calc: totals.pngGas,
     },
@@ -812,18 +819,18 @@ function renderTabCalculation(property, flat, flatBills) {
       prev: d.waterPrev,
       curr: d.waterCurr,
       rate: d.waterRate,
-      rateEditable: !isSavedReceiptLocked && state.calcWaterRateEditable,
+      rateEditable: !isCalcFieldsLocked && state.calcWaterRateEditable,
       add: d.waterAdd,
       photo: d.waterPhoto,
       driveLink: d.waterPhotoDriveLink || d.waterPhoto,
       lastRecorded: resolvedPrev.water,
-      editable: !isSavedReceiptLocked && state.calcWaterPrevEditable,
+      editable: !isCalcFieldsLocked && state.calcWaterPrevEditable,
       pendingPrev: state.calcPendingPrev.water,
       calc: totals.water,
     },
   ];
   return `
-    <form id="kh-calc-form" class="space-y-5" data-testid="tab-calculation" data-calc-lock-mode="${calcMonthState.mode}">
+    <form id="kh-calc-form" class="space-y-5" data-testid="tab-calculation" data-calc-lock-mode="${isVacantNewReceiptLocked ? "vacant_new_locked" : calcMonthState.mode}" data-vacant-new-locked="${isVacantNewReceiptLocked ? "true" : "false"}">
       ${
         isEditingSavedReceipt
           ? `<div data-testid="calc-editing-banner" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-sm text-amber-100">
@@ -838,16 +845,24 @@ function renderTabCalculation(property, flat, flatBills) {
                 <span>Edit Receipt</span>
               </button>
             </div>`
+          : isVacantNewReceiptLocked
+          ? `<div data-testid="calc-vacant-locked-banner" class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-sm text-amber-100">
+              <span class="inline-flex items-center gap-2 font-medium">${iconHtml("lock", "h-4 w-4 shrink-0")}<span>This flat is currently <strong>Vacant</strong>. New receipts cannot be created — you can still select an old month or open <strong>History</strong> to edit and save existing receipts.</span></span>
+              <button type="button" data-flat-tab="history" data-testid="calc-vacant-open-history-btn" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm cursor-pointer transition shrink-0">
+                ${iconHtml("file-text", "h-3.5 w-3.5")}
+                <span>Open History</span>
+              </button>
+            </div>`
           : ""
       }
-      <div class="kh-calc-panel-card rounded-2xl border border-blue-500 bg-slate-950/60 backdrop-blur-xl p-5">
+      <div class="kh-calc-panel-card rounded-2xl border border-blue-500 bg-slate-950/60 backdrop-blur-xl p-5 ${vacantDimCls}" data-testid="calc-billing-card" data-vacant-locked="${isVacantNewReceiptLocked ? "true" : "false"}">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h3 class="text-base font-bold text-white flex items-center gap-2">
             ${iconHtml("calculator", "h-4.5 w-4.5 text-sky-400")}
             <span>Monthly Billing &amp; Smart Meter Calculator</span>
           </h3>
-          <span id="calc-live-badge" class="inline-flex items-center gap-1.5 rounded-full border ${isSavedReceiptLocked ? "border-amber-400/40 bg-amber-500/15 text-amber-100" : "border-sky-400/40 bg-sky-500/20 text-sky-100"} px-3.5 py-1 text-xs font-bold font-mono tabular-nums" data-testid="live-month-calc-badge">
-            ${isSavedReceiptLocked ? `Saved Receipt (View-Only) ₹${formatINR(totals.grandTotalBilled)}` : isEditingSavedReceipt ? `Editing Receipt ₹${formatINR(totals.grandTotalBilled)}` : `New Month Calculation ₹${formatINR(totals.grandTotalBilled)}`}
+          <span id="calc-live-badge" class="inline-flex items-center gap-1.5 rounded-full border ${isCalcFieldsLocked ? "border-amber-400/40 bg-amber-500/15 text-amber-100" : "border-sky-400/40 bg-sky-500/20 text-sky-100"} px-3.5 py-1 text-xs font-bold font-mono tabular-nums" data-testid="live-month-calc-badge">
+            ${isVacantNewReceiptLocked ? `Vacant — New Receipt Locked` : isSavedReceiptLocked ? `Saved Receipt (View-Only) ₹${formatINR(totals.grandTotalBilled)}` : isEditingSavedReceipt ? `Editing Receipt ₹${formatINR(totals.grandTotalBilled)}` : `New Month Calculation ₹${formatINR(totals.grandTotalBilled)}`}
           </span>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -890,7 +905,7 @@ function renderTabCalculation(property, flat, flatBills) {
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1.5">Billing Date (IST)</label>
-            <input type="date" data-calc-field="billingDate" data-testid="calc-billing-date-input" value="${esc(d.billingDate)}" ${lockInputAttr} class="w-full h-11 rounded-xl border px-3.5 text-sm font-mono outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
+            <input type="date" data-calc-field="billingDate" data-testid="calc-billing-date-input" value="${esc(d.billingDate)}" ${lockInputAttr} class="w-full h-11 rounded-xl border px-3.5 text-sm font-mono outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
             ${d.billingDate ? `<div class="mt-0.5 text-[10px] font-mono text-slate-400" data-testid="calc-billing-date-formatted">${esc(formatDisplayDateDDMMYYYY(d.billingDate))}</div>` : ""}
           </div>
           <div>
@@ -919,7 +934,7 @@ function renderTabCalculation(property, flat, flatBills) {
         ${meters
           .map(
             (m) => `
-            <div class="rounded-2xl border ${m.accent} bg-slate-950/60 backdrop-blur-xl p-4 space-y-3">
+            <div class="rounded-2xl border ${m.accent} bg-slate-950/60 backdrop-blur-xl p-4 space-y-3 ${vacantDimCls}" data-testid="calc-meter-card-${m.key}" data-vacant-locked="${isVacantNewReceiptLocked ? "true" : "false"}">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2 font-bold text-white text-sm">
                   ${iconHtml(m.icon, `h-4.5 w-4.5 ${m.iconCls}`)}
@@ -935,8 +950,8 @@ function renderTabCalculation(property, flat, flatBills) {
                   <div class="flex items-center justify-between mb-1">
                     <label class="text-[11px] text-slate-300">Prev Reading</label>
                     ${
-                      isSavedReceiptLocked
-                        ? `<span data-testid="prev-locked-badge-${m.key}" class="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-400" title="Saved receipt is locked in view-only mode">${iconHtml("lock", "h-2.5 w-2.5")}</span>`
+                      isCalcFieldsLocked
+                        ? `<span data-testid="prev-locked-badge-${m.key}" class="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-400" title="${isVacantNewReceiptLocked ? "Flat is vacant — new receipts are locked" : "Saved receipt is locked in view-only mode"}">${iconHtml("lock", "h-2.5 w-2.5")}</span>`
                         : `<button type="button" data-toggle-prev="${m.key}" data-testid="edit-prev-btn-${m.key}" class="text-[11px] text-amber-300 hover:text-amber-200 inline-flex items-center gap-0.5 cursor-pointer" title="${m.editable ? "Cancel editing Previous Reading" : "Edit Previous Reading (Selected Month Only)"}">${iconHtml(m.editable ? "x" : "pencil", "h-3 w-3")}</button>`
                     }
                   </div>
@@ -951,7 +966,7 @@ function renderTabCalculation(property, flat, flatBills) {
                 </div>
                 <div>
                   <label class="block text-[11px] text-slate-300 mb-1">Current Reading</label>
-                  <input type="number" data-calc-field="${m.key}Curr" data-testid="calc-curr-input-${m.key}" value="${m.curr}" ${lockInputAttr} class="w-full h-9 rounded-lg border px-2.5 text-sm font-mono tabular-nums outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/25 bg-slate-900/90 text-white focus:border-[#007BFF]"}" />
+                  <input type="number" data-calc-field="${m.key}Curr" data-testid="calc-curr-input-${m.key}" value="${m.curr}" ${lockInputAttr} class="w-full h-9 rounded-lg border px-2.5 text-sm font-mono tabular-nums outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/25 bg-slate-900/90 text-white focus:border-[#007BFF]"}" />
                 </div>
                 <div>
                   <div class="flex items-center justify-between gap-1 mb-1">
@@ -973,7 +988,7 @@ function renderTabCalculation(property, flat, flatBills) {
                 </div>
                 <div>
                   <label class="block text-[11px] text-slate-300 mb-1">Additional Charge (₹)</label>
-                  <input type="number" data-calc-field="${m.key}Add" data-testid="calc-add-input-${m.key}" value="${m.add}" ${lockInputAttr} class="w-full h-9 rounded-lg border px-2.5 text-sm font-mono tabular-nums outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
+                  <input type="number" data-calc-field="${m.key}Add" data-testid="calc-add-input-${m.key}" value="${m.add}" ${lockInputAttr} class="w-full h-9 rounded-lg border px-2.5 text-sm font-mono tabular-nums outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
                 </div>
               </div>
               <div class="flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
@@ -981,10 +996,10 @@ function renderTabCalculation(property, flat, flatBills) {
                 <span>${m.lastRecorded > 0 ? `Last recorded flat meter: ${m.lastRecorded} (${esc(flat.lastReadingMonth || "Saved")})` : `Flat meter reading record (${esc(flat.lastReadingMonth || "New")})`}</span>
               </div>
               <div class="pt-1 flex flex-wrap items-center justify-between gap-2">
-                <label class="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-white transition ${isSavedReceiptLocked || d.uploadingSlot === m.key || d.deletingSlot === m.key ? "opacity-50 pointer-events-none cursor-not-allowed" : "cursor-pointer"}">
+                <label class="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-white transition ${isCalcFieldsLocked || d.uploadingSlot === m.key || d.deletingSlot === m.key ? "opacity-50 pointer-events-none cursor-not-allowed" : "cursor-pointer"}">
                   ${iconHtml(d.uploadingSlot === m.key ? "loader-2" : "camera", `h-3.5 w-3.5 ${d.uploadingSlot === m.key ? "animate-spin" : ""}`)}
                   <span>${d.uploadingSlot === m.key ? "Uploading..." : m.photo ? "Replace" : "Sub-Meter Photo/Proof"}</span>
-                  <input type="file" accept="image/*" class="hidden" data-meter-upload="${m.key}" ${isSavedReceiptLocked || d.uploadingSlot === m.key || d.deletingSlot === m.key ? "disabled" : ""} />
+                  <input type="file" accept="image/*" class="hidden" data-meter-upload="${m.key}" ${isCalcFieldsLocked || d.uploadingSlot === m.key || d.deletingSlot === m.key ? "disabled" : ""} />
                 </label>
                 ${(() => {
                   const displayMeterPhoto = m.photo ? (resolveRenterAvatarUrl(m.photo) || m.photo) : "";
@@ -1000,7 +1015,7 @@ function renderTabCalculation(property, flat, flatBills) {
                       <span>Zoom</span>
                     </button>
                     ${
-                      isSavedReceiptLocked
+                      isCalcFieldsLocked
                         ? ""
                         : `<button type="button" data-calc-photo-delete="${m.key}" data-testid="meter-photo-delete-${m.key}" ${isDeletingThis ? "disabled" : ""} title="Delete Photo Permanently" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2 py-1 text-[11px] font-semibold text-rose-200 cursor-pointer transition whitespace-nowrap disabled:opacity-60">
                             ${iconHtml(isDeletingThis ? "loader-2" : "trash-2", `h-3 w-3 ${isDeletingThis ? "animate-spin" : ""}`)}
@@ -1015,39 +1030,39 @@ function renderTabCalculation(property, flat, flatBills) {
           .join("")}
       </div>
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="kh-calc-panel-card rounded-2xl border border-blue-500 bg-slate-950/60 backdrop-blur-xl p-5 space-y-3.5">
+        <div class="kh-calc-panel-card rounded-2xl border border-blue-500 bg-slate-950/60 backdrop-blur-xl p-5 space-y-3.5 ${vacantDimCls}" data-testid="calc-additional-card" data-vacant-locked="${isVacantNewReceiptLocked ? "true" : "false"}">
           <div class="flex items-center justify-between gap-2">
             <h4 class="text-sm font-bold text-white">Additional Charge &amp; Late Fee Calculator</h4>
-            <button type="button" data-action="auto-late-fee" data-testid="calc-auto-late-fee-btn" ${lockDisableAttr} class="rounded-lg border border-amber-400/40 bg-amber-500/20 hover:bg-amber-500/30 px-2.5 py-1 text-xs font-semibold text-amber-200 transition ${isSavedReceiptLocked ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}">Auto Late Fee Calculator</button>
+            <button type="button" data-action="auto-late-fee" data-testid="calc-auto-late-fee-btn" ${lockDisableAttr} class="rounded-lg border border-amber-400/40 bg-amber-500/20 hover:bg-amber-500/30 px-2.5 py-1 text-xs font-semibold text-amber-200 transition ${isCalcFieldsLocked ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}">Auto Late Fee Calculator</button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-[11px] text-slate-300 mb-1">Custom Charge Name</label>
-              <input type="text" data-calc-field="customChargeName" data-testid="calc-custom-charge-name-input" value="${esc(d.customChargeName)}" ${lockInputAttr} placeholder="e.g. Parking / Maintenance" class="w-full h-10 rounded-xl border px-3 text-sm outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
+              <input type="text" data-calc-field="customChargeName" data-testid="calc-custom-charge-name-input" value="${esc(d.customChargeName)}" ${lockInputAttr} placeholder="e.g. Parking / Maintenance" class="w-full h-10 rounded-xl border px-3 text-sm outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
             </div>
             <div>
               <label class="block text-[11px] text-slate-300 mb-1">Add / Discount</label>
-              <select data-calc-field="customChargeType" data-testid="calc-custom-charge-type-select" ${lockDisableAttr} class="w-full h-10 rounded-xl border px-3 text-sm outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}">
+              <select data-calc-field="customChargeType" data-testid="calc-custom-charge-type-select" ${lockDisableAttr} class="w-full h-10 rounded-xl border px-3 text-sm outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}">
                 <option value="add" ${d.customChargeType === "add" ? "selected" : ""} class="bg-slate-900">(+) Add</option>
                 <option value="discount" ${d.customChargeType === "discount" ? "selected" : ""} class="bg-slate-900">(-) Discount</option>
               </select>
             </div>
             <div>
               <label class="block text-[11px] text-slate-300 mb-1">Amount (₹)</label>
-              <input type="number" min="0" data-calc-field="customChargeAmount" data-testid="calc-custom-charge-amount-input" value="${d.customChargeAmount}" ${lockInputAttr} class="w-full h-10 rounded-xl border px-3 text-sm font-mono tabular-nums outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
+              <input type="number" min="0" data-calc-field="customChargeAmount" data-testid="calc-custom-charge-amount-input" value="${d.customChargeAmount}" ${lockInputAttr} class="w-full h-10 rounded-xl border px-3 text-sm font-mono tabular-nums outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-white/10 text-xs">
             <div class="flex items-center gap-2">
               <span class="text-slate-300">Late Fee (₹):</span>
-              <input type="number" min="0" data-calc-field="lateFeeAmount" data-testid="calc-late-fee-input" value="${d.lateFeeAmount}" ${lockInputAttr} class="w-24 h-8 rounded-lg border px-2 text-xs font-mono ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900 text-white"}" />
+              <input type="number" min="0" data-calc-field="lateFeeAmount" data-testid="calc-late-fee-input" value="${d.lateFeeAmount}" ${lockInputAttr} class="w-24 h-8 rounded-lg border px-2 text-xs font-mono ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900 text-white"}" />
             </div>
             <div id="calc-net-additional" class="font-mono tabular-nums text-sm font-bold text-sky-300">
               Net Additional: ${totals.netAdditional >= 0 ? "+" : "-"}₹${formatINR(Math.abs(totals.netAdditional))}
             </div>
           </div>
         </div>
-        <div class="kh-calc-panel-card rounded-2xl border border-blue-500 bg-slate-950/60 backdrop-blur-xl p-5 space-y-3.5">
+        <div class="kh-calc-panel-card rounded-2xl border border-blue-500 bg-slate-950/60 backdrop-blur-xl p-5 space-y-3.5 ${vacantDimCls}" data-testid="calc-carry-card" data-vacant-locked="${isVacantNewReceiptLocked ? "true" : "false"}">
           <div class="flex items-center justify-between gap-2">
             <h4 class="text-sm font-bold text-white">Previous Carry Month Forward / Advance Due</h4>
             <span class="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">Applied to Total</span>
@@ -1096,10 +1111,10 @@ function renderTabCalculation(property, flat, flatBills) {
         </div>
       </div>
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="kh-calc-panel-card rounded-2xl border border-blue-500 bg-slate-950/60 backdrop-blur-xl p-5 space-y-3.5">
+        <div class="kh-calc-panel-card rounded-2xl border border-blue-500 bg-slate-950/60 backdrop-blur-xl p-5 space-y-3.5 ${vacantDimCls}" data-testid="calc-payment-card" data-vacant-locked="${isVacantNewReceiptLocked ? "true" : "false"}">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h4 class="text-sm font-bold text-white">Total Amount Paid, Split Installments &amp; Payment Proof</h4>
-            <button type="button" data-action="open-split-modal" data-testid="calc-open-split-btn" ${lockDisableAttr} class="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-2.5 py-1 text-xs font-semibold text-sky-200 transition ${isSavedReceiptLocked ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}">
+            <button type="button" data-action="open-split-modal" data-testid="calc-open-split-btn" ${lockDisableAttr} class="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-2.5 py-1 text-xs font-semibold text-sky-200 transition ${isCalcFieldsLocked ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}">
               ${iconHtml("split", "h-3.5 w-3.5")}
               <span>Split / Partial Installments (${d.installments.length})</span>
             </button>
@@ -1107,26 +1122,26 @@ function renderTabCalculation(property, flat, flatBills) {
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-[11px] text-slate-300 mb-1">Total Amount Paid (₹)</label>
-              <input type="number" min="0" data-calc-field="totalPaid" data-testid="calc-total-paid-input" value="${d.totalPaid}" ${lockInputAttr} class="w-full h-10 rounded-xl border px-3 text-sm font-mono tabular-nums outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
+              <input type="number" min="0" data-calc-field="totalPaid" data-testid="calc-total-paid-input" value="${d.totalPaid}" ${lockInputAttr} class="w-full h-10 rounded-xl border px-3 text-sm font-mono tabular-nums outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
             </div>
             <div>
               <label class="block text-[11px] text-slate-300 mb-1">Payment Date (IST)</label>
-              <input type="date" data-calc-field="paymentDate" data-testid="calc-payment-date-input" value="${esc(d.paymentDate || "")}" ${lockInputAttr} class="w-full h-10 rounded-xl border px-3 text-sm font-mono outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
+              <input type="date" data-calc-field="paymentDate" data-testid="calc-payment-date-input" value="${esc(d.paymentDate || "")}" ${lockInputAttr} class="w-full h-10 rounded-xl border px-3 text-sm font-mono outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}" />
               ${d.paymentDate ? `<div class="mt-0.5 text-[10px] font-mono text-slate-400" data-testid="calc-payment-date-formatted">${esc(formatDisplayDateDDMMYYYY(d.paymentDate))}</div>` : ""}
             </div>
             <div>
               <label class="block text-[11px] text-slate-300 mb-1">Payment Mode</label>
-              <select data-calc-field="paymentMode" data-testid="calc-payment-mode-select" ${lockDisableAttr} class="w-full h-10 rounded-xl border px-3 text-sm outline-none ${isSavedReceiptLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}">
+              <select data-calc-field="paymentMode" data-testid="calc-payment-mode-select" ${lockDisableAttr} class="w-full h-10 rounded-xl border px-3 text-sm outline-none ${isCalcFieldsLocked ? "border-white/15 bg-white/5 text-white/90 cursor-not-allowed" : "border-white/20 bg-slate-900/80 text-white focus:border-[#007BFF]"}">
                 <option value="" ${!d.paymentMode ? "selected" : ""} class="bg-slate-900">Select Payment Mode</option>
                 ${["UPI", "Cash", "Bank", "Split"].map((m) => `<option value="${m}" ${d.paymentMode === m ? "selected" : ""} class="bg-slate-900">${m}</option>`).join("")}
               </select>
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5">
-            <label class="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-white transition ${isSavedReceiptLocked || d.uploadingSlot === "paymentProof" || d.deletingSlot === "paymentProof" ? "opacity-50 pointer-events-none cursor-not-allowed" : "cursor-pointer"}">
+            <label class="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-white transition ${isCalcFieldsLocked || d.uploadingSlot === "paymentProof" || d.deletingSlot === "paymentProof" ? "opacity-50 pointer-events-none cursor-not-allowed" : "cursor-pointer"}">
               ${iconHtml(d.uploadingSlot === "paymentProof" ? "loader-2" : "upload", `h-3.5 w-3.5 ${d.uploadingSlot === "paymentProof" ? "animate-spin" : ""}`)}
               <span>${d.uploadingSlot === "paymentProof" ? "Uploading Payment Proof..." : d.paymentProofUrl ? "Replace Proof" : "Upload Payment Proof"}</span>
-              <input type="file" accept="image/*" class="hidden" data-payment-proof-upload="true" data-testid="payment-proof-upload-input" ${isSavedReceiptLocked || d.uploadingSlot === "paymentProof" || d.deletingSlot === "paymentProof" ? "disabled" : ""} />
+              <input type="file" accept="image/*" class="hidden" data-payment-proof-upload="true" data-testid="payment-proof-upload-input" ${isCalcFieldsLocked || d.uploadingSlot === "paymentProof" || d.deletingSlot === "paymentProof" ? "disabled" : ""} />
             </label>
             ${(() => {
               const displayProofPhoto = d.paymentProofUrl ? (resolveRenterAvatarUrl(d.paymentProofUrl) || d.paymentProofUrl) : "";
@@ -1142,7 +1157,7 @@ function renderTabCalculation(property, flat, flatBills) {
                   <span>Zoom</span>
                 </button>
                 ${
-                  isSavedReceiptLocked
+                  isCalcFieldsLocked
                     ? ""
                     : `<button type="button" data-calc-photo-delete="paymentProof" data-testid="payment-proof-delete-btn" ${isDeletingProof ? "disabled" : ""} title="Delete Photo Permanently" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-200 cursor-pointer transition whitespace-nowrap disabled:opacity-60">
                         ${iconHtml(isDeletingProof ? "loader-2" : "trash-2", `h-3 w-3 ${isDeletingProof ? "animate-spin" : ""}`)}
@@ -1179,7 +1194,7 @@ function renderTabCalculation(property, flat, flatBills) {
             }</span>
           </div>
         </div>
-        <div class="kh-calc-grand-card rounded-2xl border border-blue-500 bg-slate-50 p-5 flex flex-col justify-between gap-4">
+        <div class="kh-calc-grand-card rounded-2xl border border-blue-500 bg-slate-50 p-5 flex flex-col justify-between gap-4 ${vacantDimCls}" data-testid="calc-grand-card" data-vacant-locked="${isVacantNewReceiptLocked ? "true" : "false"}">
           <div class="flex items-start justify-between gap-3">
             <div>
               <div class="text-xs font-bold uppercase tracking-wider text-sky-700">Grand Total Billed (Includes Carry-Forward)</div>
@@ -1189,10 +1204,15 @@ function renderTabCalculation(property, flat, flatBills) {
           </div>
           <div>
             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Important Notes</label>
-            <textarea rows="2" data-calc-field="notes" data-testid="calc-notes-input" ${lockInputAttr} placeholder="Add billing remarks, meter notes, or payment promises..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#007BFF]">${esc(d.notes)}</textarea>
+            <textarea rows="2" data-calc-field="notes" data-testid="calc-notes-input" ${lockInputAttr} placeholder="${isVacantNewReceiptLocked ? "Vacant — open History to edit old receipts" : "Add billing remarks, meter notes, or payment promises..."}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none ${isCalcFieldsLocked ? "opacity-65 cursor-not-allowed" : "focus:border-[#007BFF]"}">${esc(d.notes)}</textarea>
           </div>
           ${
-            isSavedReceiptLocked
+            isVacantNewReceiptLocked
+              ? `<button type="submit" disabled data-testid="save-generate-bill-btn" class="w-full h-12 rounded-xl border border-slate-300 bg-slate-200 font-bold text-sm text-slate-600 transition flex items-center justify-center gap-2 cursor-not-allowed">
+                  ${iconHtml("lock", "h-4.5 w-4.5")}
+                  <span>New Receipt Locked (Vacant Flat)</span>
+                </button>`
+              : isSavedReceiptLocked
               ? `<div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <button type="submit" disabled data-testid="save-generate-bill-btn" class="flex-1 h-12 rounded-xl font-bold text-sm transition flex items-center justify-center gap-2 cursor-not-allowed">
                     ${iconHtml("lock", "h-4.5 w-4.5")}

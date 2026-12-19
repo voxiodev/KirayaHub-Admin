@@ -3555,10 +3555,15 @@ document.addEventListener("submit", async (e) => {
       return;
     }
     if (form.id === "kh-calc-form" && state.calcDraft && state.selectedFlatId) {
-      if (isCalcDraftReadOnlyLocked()) { showToast("This receipt is locked in view-only mode. Click Edit Receipt to unlock changes."); return; }
-      if (state.calcDraft.uploadingSlot) { showToast("Please wait for the photo upload to finish."); return; }
       const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId), prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
       if (!flat || !prop) return;
+      const isEditing = Boolean(state.editingBill);
+      if (!isEditing && getRenterProfileAccessState(flat).isVacant) {
+        showToast("This flat is currently Vacant. New receipts cannot be created — open History to edit an existing receipt.");
+        return;
+      }
+      if (isCalcDraftReadOnlyLocked()) { showToast("This receipt is locked in view-only mode. Click Edit Receipt to unlock changes."); return; }
+      if (state.calcDraft.uploadingSlot) { showToast("Please wait for the photo upload to finish."); return; }
       const d = state.calcDraft;
       form.querySelectorAll("[data-calc-field]").forEach((inp) => {
         if (inp.disabled || inp.readOnly) return;
@@ -3566,7 +3571,7 @@ document.addEventListener("submit", async (e) => {
         if (!field || field === "billingMonthKey") return;
         if (String(d[field] ?? "") !== String(inp.value ?? "")) { d[field] = inp.value; markCalcFieldTouched(field); }
       });
-      const isEditing = Boolean(state.editingBill), originTab = state.editingBillOriginTab, submitBtn = form.querySelector('button[type="submit"]');
+      const originTab = state.editingBillOriginTab, submitBtn = form.querySelector('button[type="submit"]');
       if (submitBtn) submitBtn.disabled = true;
       try {
         if (isEditing) {
