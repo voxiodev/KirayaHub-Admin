@@ -1601,6 +1601,14 @@ document.addEventListener("click", async (e) => {
       if (nextSearchEl) focusElementWithoutScroll(nextSearchEl);
       return;
     }
+    const regSearchClear = target.closest("[data-reg-search-clear]");
+    if (regSearchClear) {
+      state.registerUserSearch = "";
+      renderApp();
+      const nextSearchEl = document.getElementById("kh-reg-search");
+      if (nextSearchEl) focusElementWithoutScroll(nextSearchEl);
+      return;
+    }
     const rhExp = target.closest("[data-rh-expand]");
     if (rhExp) { const id = rhExp.getAttribute("data-rh-expand"); state.rhExpandedId = state.rhExpandedId === id ? null : id; renderApp(); return; }
     const rhView = target.closest("[data-rh-view]");
