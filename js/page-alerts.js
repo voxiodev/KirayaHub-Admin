@@ -402,15 +402,15 @@ function renderAdminControlOverlayPanel(properties, flats) {
     tabContent = `
       <div class="space-y-4" data-testid="ap-panel-media">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="inline-flex items-center gap-1.5 rounded-full bg-white/80 border border-slate-200/90 p-1 shadow-sm" role="tablist" aria-label="Media Verification Views">
-            <button type="button" role="tab" aria-selected="${!isHistoryView}" data-ap-media-view="live" data-testid="mv-tab-live" class="h-9 px-4 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${!isHistoryView ? "bg-emerald-600 kh-ap-solid-text shadow-sm" : "text-slate-600 hover:text-slate-900 hover:bg-white/70"}">
-              ${iconHtml("camera", "h-3.5 w-3.5")}
+          <div class="inline-flex items-center gap-1 rounded-full bg-white/80 border border-slate-200/90 p-0.5 shadow-sm" role="tablist" aria-label="Media Verification Views">
+            <button type="button" role="tab" aria-selected="${!isHistoryView}" data-ap-media-view="live" data-testid="mv-tab-live" class="h-7 px-2.5 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 transition cursor-pointer ${!isHistoryView ? "bg-emerald-600 kh-ap-solid-text shadow-sm" : "text-slate-600 hover:text-slate-900 hover:bg-white/70"}">
+              ${iconHtml("camera", "h-3 w-3")}
               <span>Live Photo</span>
             </button>
-            <button type="button" role="tab" aria-selected="${isHistoryView}" data-ap-media-view="history" data-testid="mv-tab-history" class="h-9 px-4 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${isHistoryView ? "bg-slate-800 kh-ap-solid-text shadow-sm" : "text-slate-600 hover:text-slate-900 hover:bg-white/70"}">
-              ${iconHtml("history", "h-3.5 w-3.5")}
+            <button type="button" role="tab" aria-selected="${isHistoryView}" data-ap-media-view="history" data-testid="mv-tab-history" class="h-7 px-2.5 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 transition cursor-pointer ${isHistoryView ? "bg-slate-800 kh-ap-solid-text shadow-sm" : "text-slate-600 hover:text-slate-900 hover:bg-white/70"}">
+              ${iconHtml("history", "h-3 w-3")}
               <span>History Photo</span>
-              <span class="rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${isHistoryView ? "bg-white/20 kh-ap-solid-text" : "bg-slate-200 text-slate-700"}">${historyMediaCount}</span>
+              <span class="rounded-full px-1.5 py-px text-[9px] font-extrabold leading-none ${isHistoryView ? "bg-white/20 kh-ap-solid-text" : "bg-slate-200 text-slate-700"}">${historyMediaCount}</span>
             </button>
           </div>
           ${!isHistoryView ? `<div class="inline-flex items-center gap-1.5 rounded-xl p-1 border ${isDark ? "bg-slate-900 border-slate-700" : "bg-white border-slate-200"}" data-testid="mv-status-filter-bar">

@@ -1199,9 +1199,13 @@ function renderEditUserModal() {
               <label for="kh-eu-email" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Email ID</label>
               <input id="kh-eu-email" data-testid="edit-user-email" type="text" inputmode="email" value="${esc(eu.email || "")}" placeholder="e.g. 115 or user@example.com" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
             </div>
-            <div class="sm:col-span-2">
+            <div>
               <label for="kh-eu-password" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Password</label>
               <input id="kh-eu-password" data-testid="edit-user-password" type="text" value="${esc(eu.password || "")}" placeholder="Min 6 characters" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
+            </div>
+            <div>
+              <label for="kh-eu-uniqueid" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Unique ID</label>
+              <input id="kh-eu-uniqueid" data-testid="edit-user-uniqueid" type="text" readonly aria-readonly="true" value="${esc(String(eu.uniqueId || eu.renterId || "").trim())}" placeholder="Not assigned" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none cursor-not-allowed ${isLight ? "border-slate-300 bg-slate-100 text-slate-600" : "border-white/20 bg-slate-950/70 text-slate-400"}" />
             </div>
           </div>
           ${
