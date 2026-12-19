@@ -1595,7 +1595,7 @@ function renderTabHistory(flatBills) {
   const paged = paginateRecords(sorted, state.historyPage, 6);
   state.historyPage = paged.currentPage;
   return `
-    <div class="kh-history-ledger rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl overflow-hidden" data-testid="tab-history">
+    <div class="kh-history-ledger rounded-2xl border border-amber-400/50 bg-slate-950/65 backdrop-blur-xl overflow-hidden" data-testid="tab-history">
       <div class="kh-history-ledger-header flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-white/15">
         <div>
           <h3 class="text-base font-bold text-white flex items-center gap-2">${iconHtml("file-text", "h-4.5 w-4.5 text-amber-400")}<span>Billed History Ledger (Newest First)</span></h3>
@@ -1700,10 +1700,17 @@ function renderTabProfile(property, flat) {
   const lockedFieldCls = isVacantProfile ? "opacity-55 cursor-not-allowed" : "";
   const aadhaarCheck = checkAadhaarRenterStatus(p.aadhaarNumber, state.workspace.renterHistory, flat.id);
   const shiftVacantData = buildVacantFlatsByProperty(state.workspace.properties, state.workspace.flats, flat.id);
+  const shiftVacantGroups = shiftVacantData.groups.filter((g) => g.vacantFlats.length > 0);
+  const activeShiftPropFilter =
+    state.profileShiftPropertyFilter &&
+    state.profileShiftPropertyFilter !== "all" &&
+    shiftVacantGroups.some((g) => g.property.id === state.profileShiftPropertyFilter)
+      ? state.profileShiftPropertyFilter
+      : "all";
   const visibleShiftGroups =
-    state.profileShiftPropertyFilter && state.profileShiftPropertyFilter !== "all"
-      ? shiftVacantData.groups.filter((g) => g.property.id === state.profileShiftPropertyFilter)
-      : shiftVacantData.groups;
+    activeShiftPropFilter !== "all"
+      ? shiftVacantGroups.filter((g) => g.property.id === activeShiftPropFilter)
+      : shiftVacantGroups;
   const selectedShiftFlat = state.profileShiftTargetFlatId
     ? state.workspace.flats.find(
         (f) => f.id === state.profileShiftTargetFlatId && f.id !== flat.id && isFlatVacantForShift(f)
@@ -1721,7 +1728,7 @@ function renderTabProfile(property, flat) {
   return `
     <div class="space-y-5" data-testid="tab-profile">
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-3">
+        <div class="rounded-2xl border border-sky-400/40 bg-slate-950/65 backdrop-blur-xl p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5 sm:gap-2 min-w-0">${iconHtml("user-check", "h-4 w-4 shrink-0")}<span>1. Renter Profile Details</span></h3>
             <div class="inline-flex items-center gap-1.5 shrink-0 ml-auto" title="Unique ID (Lifetime Locked — Read-Only): ${UNIQUE_ID_HELPER_NOTE}">
@@ -1816,10 +1823,10 @@ function renderTabProfile(property, flat) {
             }
           </div>
         </div>
-        <div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-3.5">
+        <div data-testid="profile-docs-card" data-vacant-locked="${isVacantProfile ? "true" : "false"}" class="rounded-2xl border border-amber-400/40 bg-slate-950/65 backdrop-blur-xl p-5 space-y-3.5 ${isVacantProfile ? "opacity-65" : ""}">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-sm font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">${iconHtml("shield-check", "h-4 w-4")}<span>2. Renter &amp; Aadhaar Documents</span></h3>
-            <button type="button" data-action="sync-drive-now" ${state.driveMonitorScanning ? "disabled" : ""} data-testid="profile-sync-drive-btn" class="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 px-2.5 py-1 text-[11px] font-bold text-amber-200 transition cursor-pointer">
+            <button type="button" data-action="sync-drive-now" ${state.driveMonitorScanning || isVacantProfile ? 'disabled aria-disabled="true"' : ""} data-testid="profile-sync-drive-btn" class="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed px-2.5 py-1 text-[11px] font-bold text-amber-200 transition cursor-pointer">
               ${iconHtml("refresh-cw", `h-3 w-3 ${state.driveMonitorScanning ? "animate-spin" : ""}`)}
               <span>${state.driveMonitorScanning ? "Syncing..." : "Sync Docs"}</span>
             </button>
@@ -1844,7 +1851,7 @@ function renderTabProfile(property, flat) {
                   <div class="rounded-xl border border-white/15 bg-white/5 p-3 flex items-center gap-3" data-testid="doc-card-${esc(card.key)}">
                     ${
                       displayImgUrl
-                        ? `<button type="button" data-zoom-url="${esc(displayImgUrl)}" data-zoom-title="${esc(card.label)}" class="relative h-16 w-20 shrink-0 rounded-lg overflow-hidden border border-white/30 group cursor-pointer" title="Click Photo to Zoom">
+                        ? `<button type="button" data-zoom-url="${esc(displayImgUrl)}" data-zoom-title="${esc(card.label)}" ${lockedAttr} class="relative h-16 w-20 shrink-0 rounded-lg overflow-hidden border border-white/30 group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" title="Click Photo to Zoom">
                             <img src="${esc(displayImgUrl)}" alt="${esc(card.label)}" class="h-full w-full object-cover" />
                             <span class="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">${iconHtml("zoom-in", "h-4 w-4 text-white")}</span>
                           </button>`
@@ -1858,10 +1865,10 @@ function renderTabProfile(property, flat) {
                         </div>
                         ${
                           !displayImgUrl
-                            ? `<label class="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-2.5 py-1.5 text-xs font-semibold text-sky-100 cursor-pointer transition whitespace-nowrap" data-testid="doc-upload-label-${esc(card.key)}">
+                            ? `<label aria-disabled="${isVacantProfile ? "true" : "false"}" class="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/20 px-2.5 py-1.5 text-xs font-semibold text-sky-100 transition whitespace-nowrap ${isVacantProfile ? "opacity-45 cursor-not-allowed pointer-events-none" : "hover:bg-sky-500/30 cursor-pointer"}" data-testid="doc-upload-label-${esc(card.key)}">
                                 ${iconHtml("camera", "h-3.5 w-3.5")}
                                 <span>Upload Photo</span>
-                                <input type="file" accept="image/*" class="hidden" data-doc-upload="${card.key}" />
+                                <input type="file" accept="image/*" class="hidden" data-doc-upload="${card.key}" ${lockedAttr} />
                               </label>`
                             : ""
                         }
@@ -1869,18 +1876,18 @@ function renderTabProfile(property, flat) {
                       ${
                         displayImgUrl
                           ? `<div class="flex flex-wrap items-center gap-1.5" data-testid="doc-actions-${esc(card.key)}">
-                              <button type="button" data-doc-download="${esc(card.key)}" data-testid="doc-download-${esc(card.key)}" title="Download Image" class="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-2 py-1 text-[11px] font-semibold text-sky-100 cursor-pointer transition whitespace-nowrap">
+                              <button type="button" data-doc-download="${esc(card.key)}" data-testid="doc-download-${esc(card.key)}" ${lockedAttr} title="Download Image" class="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-45 disabled:cursor-not-allowed px-2 py-1 text-[11px] font-semibold text-sky-100 cursor-pointer transition whitespace-nowrap">
                                 ${iconHtml("download", "h-3 w-3")}
                                 <span>Download</span>
                               </button>
-                              <button type="button" data-doc-delete="${esc(card.key)}" data-testid="doc-delete-${esc(card.key)}" title="Delete Uploaded Photo" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 px-2 py-1 text-[11px] font-semibold text-rose-200 cursor-pointer transition whitespace-nowrap">
+                              <button type="button" data-doc-delete="${esc(card.key)}" data-testid="doc-delete-${esc(card.key)}" ${lockedAttr} title="Delete Uploaded Photo" class="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-45 disabled:cursor-not-allowed px-2 py-1 text-[11px] font-semibold text-rose-200 cursor-pointer transition whitespace-nowrap">
                                 ${iconHtml("trash-2", "h-3 w-3")}
                                 <span>Delete</span>
                               </button>
-                              <label title="Replace Photo" class="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 px-2 py-1 text-[11px] font-semibold text-slate-200 cursor-pointer transition whitespace-nowrap">
+                              <label aria-disabled="${isVacantProfile ? "true" : "false"}" title="Replace Photo" class="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2 py-1 text-[11px] font-semibold text-slate-200 transition whitespace-nowrap ${isVacantProfile ? "opacity-45 cursor-not-allowed pointer-events-none" : "hover:bg-white/20 cursor-pointer"}">
                                 ${iconHtml("camera", "h-3 w-3")}
                                 <span>Replace</span>
-                                <input type="file" accept="image/*" class="hidden" data-doc-upload="${card.key}" />
+                                <input type="file" accept="image/*" class="hidden" data-doc-upload="${card.key}" ${lockedAttr} />
                               </label>
                             </div>`
                           : ""
@@ -1898,36 +1905,36 @@ function renderTabProfile(property, flat) {
             <p class="text-[11px] leading-relaxed text-slate-400">Uploaded renter photos and Aadhaar scans are stored securely and automatically synced across your workspace.</p>
           </div>
         </div>
-        <div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-2.5">
+        <div data-testid="profile-utility-card" data-vacant-locked="${isVacantProfile ? "true" : "false"}" class="rounded-2xl border border-emerald-400/40 bg-slate-950/65 backdrop-blur-xl p-5 space-y-2.5 ${isVacantProfile ? "opacity-65" : ""}">
           <h3 class="text-sm font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-2 mb-1">${iconHtml("check-circle-2", "h-4 w-4")}<span>3. Rent &amp; Utility Details</span></h3>
           <div class="grid grid-cols-2 gap-2.5 text-xs">
-            <div><label class="block text-[11px] text-slate-300 mb-1">Rent Amount (₹)</label><input type="number" placeholder="" data-prof-field="rentAmount" value="${p.rentAmount === "" ? "" : p.rentAmount}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">Flat Name/Number</label><input type="text" data-prof-field="flatName" value="${esc(p.flatName)}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">PNG Number</label><input type="text" data-prof-field="pngNumber" value="${esc(p.pngNumber)}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">PNG Meter Number</label><input type="text" data-prof-field="pngMeterNumber" value="${esc(p.pngMeterNumber)}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">PNG Fixed Rate (₹/Unit)</label><input type="number" placeholder="" data-prof-field="pngFixedRate" value="${p.pngFixedRate === "" ? "" : p.pngFixedRate}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">Water Number</label><input type="text" data-prof-field="waterNumber" value="${esc(p.waterNumber)}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">Water Meter Number</label><input type="text" data-prof-field="waterMeterNumber" value="${esc(p.waterMeterNumber)}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">Water Fixed Rate (₹/Unit)</label><input type="number" placeholder="" data-prof-field="waterFixedRate" value="${p.waterFixedRate === "" ? "" : p.waterFixedRate}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">Electricity Meter Number</label><input type="text" data-prof-field="electricityMeterNumber" value="${esc(p.electricityMeterNumber)}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">Electricity Fixed Rate (₹)</label><input type="number" step="0.5" placeholder="" data-prof-field="electricityFixedRate" value="${p.electricityFixedRate === "" ? "" : p.electricityFixedRate}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Rent Amount (₹)</label><input type="number" placeholder="" data-prof-field="rentAmount" value="${p.rentAmount === "" ? "" : p.rentAmount}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Flat Name/Number</label><input type="text" data-prof-field="flatName" value="${esc(p.flatName)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">PNG Number</label><input type="text" data-prof-field="pngNumber" value="${esc(p.pngNumber)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">PNG Meter Number</label><input type="text" data-prof-field="pngMeterNumber" value="${esc(p.pngMeterNumber)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">PNG Fixed Rate (₹/Unit)</label><input type="number" placeholder="" data-prof-field="pngFixedRate" value="${p.pngFixedRate === "" ? "" : p.pngFixedRate}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Water Number</label><input type="text" data-prof-field="waterNumber" value="${esc(p.waterNumber)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Water Meter Number</label><input type="text" data-prof-field="waterMeterNumber" value="${esc(p.waterMeterNumber)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Water Fixed Rate (₹/Unit)</label><input type="number" placeholder="" data-prof-field="waterFixedRate" value="${p.waterFixedRate === "" ? "" : p.waterFixedRate}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Electricity Meter Number</label><input type="text" data-prof-field="electricityMeterNumber" value="${esc(p.electricityMeterNumber)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Electricity Fixed Rate (₹)</label><input type="number" step="0.5" placeholder="" data-prof-field="electricityFixedRate" value="${p.electricityFixedRate === "" ? "" : p.electricityFixedRate}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
             <div class="col-span-2"><label class="block text-[11px] text-slate-300 mb-1">Property Location Address</label><input type="text" readonly tabindex="-1" aria-readonly="true" autocomplete="off" data-prof-field="propAddress" data-testid="profile-prop-address-input" value="${esc(p.propAddress)}" title="Property Location Address — read-only" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 text-white outline-none cursor-not-allowed select-none" /></div>
             <div><label class="block text-[11px] text-slate-300 mb-1">Property UPI ID / VPA</label><input type="text" readonly tabindex="-1" autocomplete="off" data-prof-field="propUpiId" data-testid="profile-prop-upi-id-input" value="${esc(p.propUpiId)}" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 font-mono text-amber-200 outline-none cursor-not-allowed select-none" /></div>
             <div><label class="block text-[11px] text-slate-300 mb-1">Property UPI Display Name</label><input type="text" readonly tabindex="-1" autocomplete="off" data-prof-field="propUpiName" data-testid="profile-prop-upi-name-input" value="${esc(normalizePropertyUpiDisplayName(p.propUpiName))}" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 text-white outline-none cursor-not-allowed select-none" /></div>
             <div class="col-span-2"><label class="block text-[11px] text-slate-300 mb-1">Owner Contact Phone (+91)</label><input type="tel" readonly tabindex="-1" autocomplete="off" data-prof-field="propPhone" data-testid="profile-owner-phone-input" value="${esc(formatIndianPhoneDisplay(p.propPhone))}" placeholder="+91 9876543210" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 font-mono text-white outline-none cursor-not-allowed select-none" /></div>
           </div>
-          <button type="button" data-action="save-utility-rates" class="mt-2 w-full h-10 rounded-xl bg-[#007BFF] hover:bg-blue-500 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition">${iconHtml("save", "h-4 w-4")}<span>Save Utility &amp; Rates</span></button>
+          <button type="button" data-action="save-utility-rates" data-testid="save-utility-rates-btn" ${lockedAttr} class="mt-2 w-full h-10 rounded-xl bg-[#007BFF] hover:bg-blue-500 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition">${iconHtml("save", "h-4 w-4")}<span>Save Utility &amp; Rates</span></button>
         </div>
       </div>
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-4">
+        <div data-testid="profile-bhk-card" data-vacant-locked="${isVacantProfile ? "true" : "false"}" class="rounded-2xl border border-sky-400/40 bg-slate-950/65 backdrop-blur-xl p-5 space-y-4 ${isVacantProfile ? "opacity-65" : ""}">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-bold text-white flex items-center gap-2">${iconHtml("home", "h-4 w-4 text-sky-400")}<span>Flat Location &amp; BHK / Room Details</span></h3>
             <span class="rounded-lg border border-sky-400/35 bg-sky-500/20 px-2.5 py-1 text-xs font-bold text-sky-100">${esc(formatBhkSummary(p.bhk))}</span>
           </div>
           <div>
             <label class="block text-[11px] text-slate-300 mb-1">Flat Location</label>
-            <input type="text" data-bhk-field="flatLocation" value="${esc(p.bhk.flatLocation)}" class="w-full h-10 rounded-xl border border-white/20 bg-slate-900/80 px-3 text-sm text-white" />
+            <input type="text" data-bhk-field="flatLocation" value="${esc(p.bhk.flatLocation)}" ${lockedAttr} class="w-full h-10 rounded-xl border border-white/20 bg-slate-900/80 px-3 text-sm text-white ${lockedFieldCls}" />
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
             ${[
@@ -1941,77 +1948,96 @@ function renderTabProfile(property, flat) {
                 <div class="rounded-xl border border-white/15 bg-white/5 p-3 text-center">
                   <div class="text-[11px] text-slate-300 mb-1.5">${lbl}</div>
                   <div class="flex items-center justify-center gap-2">
-                    <button type="button" data-bhk-step="${f}:-1" class="h-7 w-7 rounded-lg bg-white/10 hover:bg-white/20 font-bold text-white cursor-pointer">-</button>
+                    <button type="button" data-bhk-step="${f}:-1" ${lockedAttr} class="h-7 w-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-45 disabled:cursor-not-allowed font-bold text-white cursor-pointer">-</button>
                     <span class="w-6 font-mono font-bold text-base text-white">${p.bhk[f]}</span>
-                    <button type="button" data-bhk-step="${f}:1" class="h-7 w-7 rounded-lg bg-white/10 hover:bg-white/20 font-bold text-white cursor-pointer">+</button>
+                    <button type="button" data-bhk-step="${f}:1" ${lockedAttr} class="h-7 w-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-45 disabled:cursor-not-allowed font-bold text-white cursor-pointer">+</button>
                   </div>
                 </div>`
               )
               .join("")}
           </div>
-          <button type="button" data-action="save-bhk" class="w-full h-10 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition">${iconHtml("save", "h-4 w-4")}<span>Save Flat Location &amp; BHK Details</span></button>
+          <button type="button" data-action="save-bhk" data-testid="save-bhk-btn" ${lockedAttr} class="w-full h-10 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition">${iconHtml("save", "h-4 w-4")}<span>Save Flat Location &amp; BHK Details</span></button>
         </div>
-        <div class="rounded-2xl border border-white/20 bg-slate-950/65 backdrop-blur-xl p-5 space-y-3.5">
+        <div data-testid="profile-checklist-card" data-vacant-locked="${isVacantProfile ? "true" : "false"}" class="rounded-2xl border border-amber-400/40 bg-slate-950/65 backdrop-blur-xl p-5 space-y-3.5 ${isVacantProfile ? "opacity-65" : ""}">
           <h3 class="text-sm font-bold text-white flex items-center gap-2">${iconHtml("clipboard-list", "h-4 w-4 text-amber-400")}<span>Move-In / Move-Out Inventory &amp; Appliance Checklist</span></h3>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-            <div><label class="block text-[11px] text-slate-300 mb-1">Ceiling Fans</label><input type="number" min="0" data-chk-field="ceilingFans" value="${p.checklist.ceilingFans}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">LED Bulbs</label><input type="number" min="0" data-chk-field="ledBulbsTubes" value="${p.checklist.ledBulbsTubes}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">Geyser / Exhaust</label><input type="number" min="0" data-chk-field="geyserExhaust" value="${p.checklist.geyserExhaust}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
-            <div><label class="block text-[11px] text-slate-300 mb-1">Door Keys</label><input type="number" min="0" data-chk-field="doorKeysHanded" value="${p.checklist.doorKeysHanded}" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Ceiling Fans</label><input type="number" min="0" data-chk-field="ceilingFans" value="${p.checklist.ceilingFans}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">LED Bulbs</label><input type="number" min="0" data-chk-field="ledBulbsTubes" value="${p.checklist.ledBulbsTubes}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Geyser / Exhaust</label><input type="number" min="0" data-chk-field="geyserExhaust" value="${p.checklist.geyserExhaust}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
+            <div><label class="block text-[11px] text-slate-300 mb-1">Door Keys</label><input type="number" min="0" data-chk-field="doorKeysHanded" value="${p.checklist.doorKeysHanded}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             <div>
               <label class="block text-[11px] text-slate-300 mb-1">Sub-Meter Seal Status</label>
-              <select data-chk-field="subMeterSealStatus" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 text-white">
+              <select data-chk-field="subMeterSealStatus" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 text-white ${lockedFieldCls}">
                 ${["Intact & Verified", "Replaced", "Tampered / Check", "Not Applicable"].map((v) => `<option value="${v}" ${p.checklist.subMeterSealStatus === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
               </select>
             </div>
             <div>
               <label class="block text-[11px] text-slate-300 mb-1">Wall Paint &amp; Taps</label>
-              <select data-chk-field="wallPaintAndTaps" class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 text-white">
+              <select data-chk-field="wallPaintAndTaps" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 text-white ${lockedFieldCls}">
                 ${["Fresh / Good Condition", "Minor Touch-up Needed", "Needs Repaint / Repair"].map((v) => `<option value="${v}" ${p.checklist.wallPaintAndTaps === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
               </select>
             </div>
           </div>
           <div>
             <label class="block text-[11px] text-slate-300 mb-1">Remarks</label>
-            <input type="text" data-chk-field="remarks" value="${esc(p.checklist.remarks)}" placeholder="Handover condition remarks..." class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-3 text-xs text-white" />
+            <input type="text" data-chk-field="remarks" value="${esc(p.checklist.remarks)}" placeholder="Handover condition remarks..." ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-3 text-xs text-white ${lockedFieldCls}" />
           </div>
-          <button type="button" data-action="save-checklist" class="w-full h-10 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-slate-950 flex items-center justify-center gap-1.5 cursor-pointer transition">${iconHtml("save", "h-4 w-4")}<span>Save Checklist</span></button>
+          <button type="button" data-action="save-checklist" data-testid="save-checklist-btn" ${lockedAttr} class="w-full h-10 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold text-slate-950 flex items-center justify-center gap-1.5 cursor-pointer transition">${iconHtml("save", "h-4 w-4")}<span>Save Checklist</span></button>
         </div>
       </div>
       ${
         state.profileFamilyModalOpen
-          ? `<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+          ? (() => {
+              const fmDraft = state.profileFamilyFormDraft || { name: "", relation: "", age: "", mobile: "+91 ", aadhaar: "" };
+              const editingFmId = String(state.profileFamilyEditId || "").trim();
+              const isEditingFm = Boolean(editingFmId && p.familyMembers.some((m) => String(m.id || "") === editingFmId));
+              const fmSaving = Boolean(state.profileFamilySaving);
+              return `<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
               <div class="w-full max-w-lg rounded-2xl border border-white/20 bg-slate-900 p-5 text-white shadow-2xl space-y-4">
                 <div class="flex items-center justify-between border-b border-white/15 pb-3">
                   <h4 class="text-base font-bold">Family Member Details (${p.familyMembers.length})</h4>
-                  <button type="button" data-action="close-family-modal" class="p-1.5 rounded-full bg-white/10 hover:bg-white/20 cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
+                  <button type="button" data-action="close-family-modal" ${fmSaving ? "disabled" : ""} class="p-1.5 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-50 cursor-pointer">${iconHtml("x", "h-4 w-4")}</button>
                 </div>
                 <div class="grid grid-cols-2 gap-2.5 text-xs">
-                  <input id="kh-fm-name" type="text" placeholder="Member Name *" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 text-white" />
-                  <input id="kh-fm-rel" type="text" placeholder="Relation (e.g. Spouse)" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 text-white" />
-                  <input id="kh-fm-age" type="text" placeholder="Age" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 text-white" />
-                  <input id="kh-fm-mob" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" data-kh-phone-input="true" value="+91 " placeholder="+91 9876543210" class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 font-mono text-white" />
-                  <input id="kh-fm-aadhaar" type="text" placeholder="Aadhaar (XXXX-XXXX-XXXX)" class="col-span-2 h-9 rounded-lg border border-white/20 bg-slate-950 px-3 font-mono text-white" />
+                  <input id="kh-fm-name" type="text" value="${esc(fmDraft.name || "")}" placeholder="Member Name *" ${fmSaving ? "disabled" : ""} class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 text-white disabled:opacity-60" />
+                  <input id="kh-fm-rel" type="text" value="${esc(fmDraft.relation || "")}" placeholder="Relation (e.g. Spouse)" ${fmSaving ? "disabled" : ""} class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 text-white disabled:opacity-60" />
+                  <input id="kh-fm-age" type="text" value="${esc(fmDraft.age || "")}" placeholder="Age" ${fmSaving ? "disabled" : ""} class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 text-white disabled:opacity-60" />
+                  <input id="kh-fm-mob" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" data-kh-phone-input="true" value="${esc(fmDraft.mobile ? formatIndianPhoneDisplay(fmDraft.mobile) : "+91 ")}" placeholder="+91 9876543210" ${fmSaving ? "disabled" : ""} class="h-9 rounded-lg border border-white/20 bg-slate-950 px-3 font-mono text-white disabled:opacity-60" />
+                  <input id="kh-fm-aadhaar" type="text" inputmode="numeric" maxlength="14" value="${esc(fmDraft.aadhaar ? formatAadhaarNumber(fmDraft.aadhaar) : "")}" placeholder="Aadhaar (XXXX-XXXX-XXXX)" ${fmSaving ? "disabled" : ""} class="col-span-2 h-9 rounded-lg border border-white/20 bg-slate-950 px-3 font-mono text-white disabled:opacity-60" />
                 </div>
-                <button type="button" data-action="add-family-member" class="w-full h-9 rounded-xl bg-[#007BFF] hover:bg-blue-500 text-xs font-bold text-white cursor-pointer">Add Family Member</button>
-                <div class="max-h-44 overflow-y-auto space-y-2">
+                ${
+                  isEditingFm
+                    ? `<span class="flex items-center gap-2">
+                        <button type="button" data-action="save-edit-family-member" data-testid="save-edit-family-member-btn" ${fmSaving ? "disabled" : ""} class="flex-1 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-55 text-xs font-bold text-white cursor-pointer flex items-center justify-center gap-1.5">${fmSaving ? iconHtml("loader-2", "h-3.5 w-3.5 animate-spin") : iconHtml("check", "h-3.5 w-3.5")}<span>${fmSaving ? "Saving..." : "Save Changes"}</span></button>
+                        <button type="button" data-action="cancel-edit-family-member" data-testid="cancel-edit-family-member-btn" ${fmSaving ? "disabled" : ""} class="h-9 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 disabled:opacity-55 px-4 text-xs font-bold text-slate-200 cursor-pointer">Cancel</button>
+                      </span>`
+                    : `<button type="button" data-action="add-family-member" data-testid="add-family-member-btn" ${fmSaving ? "disabled" : ""} class="w-full h-9 rounded-xl bg-[#007BFF] hover:bg-blue-500 disabled:opacity-55 text-xs font-bold text-white cursor-pointer flex items-center justify-center gap-1.5">${fmSaving ? `${iconHtml("loader-2", "h-3.5 w-3.5 animate-spin")}<span>Saving...</span>` : "<span>Add Family Member</span>"}</button>`
+                }
+                <div class="max-h-44 overflow-y-auto space-y-2" data-testid="family-members-list">
                   ${p.familyMembers
                     .map(
-                      (fm) => `
-                      <div class="flex items-center justify-between rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs">
-                        <div>
-                          <div class="font-bold text-white">${esc(fm.name)} (${esc(fm.relation)}) ${fm.age ? `· ${esc(fm.age)} yrs` : ""}</div>
-                          <div class="text-slate-300 font-mono">${esc(fm.mobile || "No mobile")} ${fm.aadhaar ? `· ${esc(fm.aadhaar)}` : ""}</div>
+                      (fm) => {
+                        const rowEditing = isEditingFm && String(fm.id || "") === editingFmId;
+                        return `
+                      <div data-testid="family-member-row-${esc(fm.id)}" class="flex items-center justify-between gap-2 rounded-xl border ${rowEditing ? "border-sky-400/60 bg-sky-500/15" : "border-white/15 bg-white/5"} px-3 py-2 text-xs">
+                        <div class="min-w-0">
+                          <div class="font-bold text-white truncate">${esc(fm.name)} (${esc(fm.relation)}) ${fm.age ? `· ${esc(fm.age)} yrs` : ""}${rowEditing ? ` <span class="ml-1 text-[10px] text-sky-300 font-semibold">[Editing]</span>` : ""}</div>
+                          <div class="text-slate-300 font-mono truncate">${esc(fm.mobile || "No mobile")} ${fm.aadhaar ? `· ${esc(fm.aadhaar)}` : ""}</div>
                         </div>
-                        <button type="button" data-remove-fm="${esc(fm.id)}" class="p-1.5 text-rose-300 hover:bg-rose-500/20 rounded-lg cursor-pointer">${iconHtml("trash-2", "h-3.5 w-3.5")}</button>
-                      </div>`
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button type="button" data-edit-fm="${esc(fm.id)}" data-testid="edit-fm-${esc(fm.id)}" ${fmSaving ? "disabled" : ""} aria-label="Edit ${esc(fm.name)}" title="Edit family member" class="p-1.5 text-sky-300 hover:bg-sky-500/20 disabled:opacity-50 rounded-lg cursor-pointer">${iconHtml("pencil", "h-3.5 w-3.5")}</button>
+                          <button type="button" data-remove-fm="${esc(fm.id)}" data-testid="remove-fm-${esc(fm.id)}" ${fmSaving ? "disabled" : ""} aria-label="Delete ${esc(fm.name)}" title="Delete family member" class="p-1.5 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 rounded-lg cursor-pointer">${iconHtml("trash-2", "h-3.5 w-3.5")}</button>
+                        </div>
+                      </div>`;
+                      }
                     )
                     .join("")}
                 </div>
               </div>
-            </div>`
+            </div>`;
+            })()
           : ""
       }
       ${
@@ -2028,19 +2054,25 @@ function renderTabProfile(property, flat) {
                 <div class="space-y-2">
                   <label for="kh-shift-property-filter" class="block text-xs font-semibold text-slate-300">Filter by Property</label>
                   <select id="kh-shift-property-filter" data-testid="shift-property-filter" ${state.profileShiftSubmitting ? "disabled" : ""} class="w-full h-10 rounded-xl border border-white/20 bg-slate-950 px-3 text-sm text-white">
-                    <option value="all" ${state.profileShiftPropertyFilter === "all" ? "selected" : ""}>All Properties (${shiftVacantData.totalVacantCount} Vacant ${shiftVacantData.totalVacantCount === 1 ? "Flat" : "Flats"})</option>
-                    ${shiftVacantData.groups
-                      .map(
-                        (g) =>
-                          `<option value="${esc(g.property.id)}" ${state.profileShiftPropertyFilter === g.property.id ? "selected" : ""}>${esc(g.property.name)} (${g.vacantFlats.length} Vacant)</option>`
-                      )
-                      .join("")}
+                    ${
+                      shiftVacantGroups.length === 0
+                        ? `<option value="all" selected>No Vacant Flats Available (0)</option>`
+                        : `<option value="all" ${activeShiftPropFilter === "all" ? "selected" : ""}>All Properties (${shiftVacantData.totalVacantCount} Vacant ${shiftVacantData.totalVacantCount === 1 ? "Flat" : "Flats"})</option>
+                           ${shiftVacantGroups
+                             .map(
+                               (g) =>
+                                 `<option value="${esc(g.property.id)}" ${activeShiftPropFilter === g.property.id ? "selected" : ""}>${esc(g.property.name)} (${g.vacantFlats.length} Vacant)</option>`
+                             )
+                             .join("")}`
+                    }
                   </select>
                 </div>
                 <div class="space-y-3 max-h-72 overflow-y-auto pr-1" role="radiogroup" aria-label="Vacant destination flats grouped by property" data-testid="shift-vacant-list">
                   ${
                     shiftVacantData.groups.length === 0
                       ? `<div class="rounded-xl border border-white/15 bg-white/5 p-5 text-center text-xs text-slate-300">No properties found in the system.</div>`
+                      : shiftVacantGroups.length === 0
+                      ? `<div class="rounded-xl border border-white/15 bg-white/5 p-5 text-center text-xs text-slate-300">No vacant flats available across your properties.</div>`
                       : visibleShiftGroups
                           .map((g) => {
                             const vacCount = g.vacantFlats.length;
@@ -2422,12 +2454,23 @@ function renderTabRenterHistory(property, flat) {
                       <div>Payment Mode: <span class="text-white">${esc(viewing.rentPaymentMode || "Advance")}</span></div>
                       ${
                         Array.isArray(viewing.familyMembers) && viewing.familyMembers.length > 0
-                          ? `<div class="pt-1.5 border-t border-white/10 space-y-1">
-                              <div class="text-[11px] font-semibold text-sky-200">Recorded Family Profiles:</div>
+                          ? `<div class="pt-1.5 border-t border-white/10 space-y-1" data-testid="renter-history-family-profiles">
+                              <div class="text-[11px] font-semibold text-sky-200">Recorded Family Profiles (${viewing.familyMembers.length}):</div>
                               ${viewing.familyMembers
-                                .map(
-                                  (fm) => `<div class="text-[11px] text-slate-300">• ${esc(fm.name)} (${esc(fm.relation || "Family")})${fm.mobile ? ` · ${esc(fm.mobile)}` : ""}</div>`
-                                )
+                                .map((fm) => {
+                                  const metaParts = [
+                                    fm.relation || "Family",
+                                    fm.age ? `${fm.age} yrs` : "",
+                                  ].filter(Boolean);
+                                  const extraParts = [
+                                    fm.mobile ? `Mob: ${fm.mobile}` : "",
+                                    fm.aadhaar ? `Aadhaar: ${fm.aadhaar}` : "",
+                                  ].filter(Boolean);
+                                  return `<div data-testid="rh-family-member-${esc(fm.id || fm.name)}" class="rounded-lg border border-white/10 bg-slate-900/50 px-2.5 py-1.5 text-[11px] text-slate-300">
+                                    <div class="font-semibold text-white">${esc(fm.name)} <span class="font-normal text-slate-400">(${esc(metaParts.join(" · "))})</span></div>
+                                    ${extraParts.length > 0 ? `<div class="font-mono text-[10px] text-slate-300 mt-0.5">${esc(extraParts.join(" · "))}</div>` : ""}
+                                  </div>`;
+                                })
                                 .join("")}
                             </div>`
                           : ""

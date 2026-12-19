@@ -828,12 +828,30 @@ function archiveAndResetFlatOnLeft({ flat, draft, property, existingHistory = []
     shiftedDate: "",
     shiftedFromDate: "",
     rentPaymentMode: d.rentPaymentMode || flat.rentPaymentMode || "Advance",
-    totalFamilyMembers: Number(d.totalFamilyMembers ?? flat.totalFamilyMembers) || 1,
-    familyMembers: Array.isArray(d.familyMembers)
-      ? [...d.familyMembers]
-      : Array.isArray(flat.familyMembers)
-      ? [...flat.familyMembers]
-      : [],
+    ...(() => {
+      const sourceFamily = Array.isArray(d.familyMembers)
+        ? d.familyMembers
+        : Array.isArray(flat.familyMembers)
+        ? flat.familyMembers
+        : Array.isArray(existingMatch?.familyMembers)
+        ? existingMatch.familyMembers
+        : [];
+      const archivedFamily = sourceFamily
+        .filter((fm) => fm && String(fm.name || "").trim() !== "")
+        .map((fm, idx) => ({
+          id: String(fm.id || `fm_hist_${flat.id}_${idx}`).trim(),
+          name: String(fm.name || "").trim(),
+          relation: String(fm.relation || "Family").trim() || "Family",
+          age: String(fm.age || "").trim(),
+          mobile: String(fm.mobile || "").trim(),
+          aadhaar: String(fm.aadhaar || "").trim(),
+        }));
+      const rawTotal = Number(d.totalFamilyMembers ?? flat.totalFamilyMembers) || 0;
+      return {
+        totalFamilyMembers: Math.max(1, rawTotal, archivedFamily.length > 0 ? archivedFamily.length + 1 : 1),
+        familyMembers: archivedFamily,
+      };
+    })(),
     renterPhotoUrl: String(d.renterPhotoUrl ?? flat.renterPhotoUrl ?? "").trim(),
     aadhaarFrontUrl: String(d.aadhaarFrontUrl ?? flat.aadhaarFrontUrl ?? "").trim(),
     aadhaarBackUrl: String(d.aadhaarBackUrl ?? flat.aadhaarBackUrl ?? "").trim(),
@@ -1111,15 +1129,19 @@ function executeFlatShiftTransfer({
   const resolvedAltMobile = String(src.altMobileNumber || "").trim();
   const resolvedAddress = String(src.address || "").trim();
   const resolvedPaymentMode = String(src.rentPaymentMode || "Advance").trim() || "Advance";
-  const clonedFamily = (Array.isArray(src.familyMembers) ? src.familyMembers : []).map((fm) => ({
-    id: String(fm?.id || ""),
-    name: String(fm?.name || ""),
-    relation: String(fm?.relation || "Family"),
-    age: String(fm?.age || ""),
-    mobile: String(fm?.mobile || ""),
-    aadhaar: String(fm?.aadhaar || ""),
-  }));
-  const resolvedTotalFamily = Math.max(clonedFamily.length, Number(src.totalFamilyMembers) || 0);
+  const rawFamilyList =
+    Array.isArray(src.familyMembers) && src.familyMembers.length > 0
+      ? src.familyMembers
+      : Array.isArray(sourceFlat.familyMembers)
+      ? sourceFlat.familyMembers
+      : [];
+  const clonedFamily = rawFamilyList
+    .filter((fm) => fm && String(fm.name || "").trim() !== "")
+    .map((fm, idx) => normalizeFamilyMemberItem(fm, `fm_${targetFlat.id}_${nowMs}_${idx}`));
+  const resolvedTotalFamily = Math.max(
+    clonedFamily.length > 0 ? clonedFamily.length + 1 : 1,
+    Number(src.totalFamilyMembers ?? sourceFlat.totalFamilyMembers) || 0
+  );
   const rawStatus = String(src.renterStatus || "Active").trim();
   const resolvedRenterStatus = rawStatus && rawStatus !== "Vacant" ? rawStatus : "Active";
   const resolvedJoinDate = String(src.joinDate || "").trim();
@@ -3543,6 +3565,19 @@ function mergeWorkspacePreservingTransferFields(prevWs, nextWs) {
           if (!hasVal(nextRec, k) || (posNum(nextRec[k]) === 0 && !nextHasAnyOpening && nextMissingShiftCols)) {
             out[k] = prevN;
           }
+        }
+      }
+
+      if (
+        (!Array.isArray(out.familyMembers) || out.familyMembers.length === 0) &&
+        Array.isArray(prevRec.familyMembers) &&
+        prevRec.familyMembers.length > 0
+      ) {
+        out.familyMembers = prevRec.familyMembers.map((fm) => ({ ...fm }));
+        const prevTot = Number(prevRec.totalFamilyMembers) || 0;
+        const nextTot = Number(out.totalFamilyMembers) || 0;
+        if (prevTot > nextTot) {
+          out.totalFamilyMembers = prevTot;
         }
       }
     }
@@ -7865,3 +7900,105 @@ function updateRenterLeaveReasonInWorkspace({ workspace, record, leaveReason }) 
     updatedFlat,
   };
 }
+
+function normalizeFamilyMemberItem(raw, fallbackId = "") {
+  const m = raw && typeof raw === "object" ? raw : {};
+  return {
+    id: String(m.id || fallbackId || `fm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`).trim(),
+    name: String(m.name || "").trim(),
+    relation: String(m.relation || "").trim() || "Family",
+    age: String(m.age || "").trim(),
+    mobile: String(m.mobile || "").trim(),
+    aadhaar: String(m.aadhaar || "").trim(),
+  };
+}
+
+function upsertFamilyMemberInList(list, member) {
+  const existing = (Array.isArray(list) ? list : [])
+    .filter((item) => item && String(item.name || "").trim() !== "")
+    .map((item, idx) => normalizeFamilyMemberItem(item, `fm_${idx}`));
+  const normalized = normalizeFamilyMemberItem(member);
+  if (!normalized.name) {
+    return {
+      ok: false,
+      error: "Please enter the family member's name.",
+      list: existing,
+    };
+  }
+  const matchIdx = existing.findIndex((item) => item.id === normalized.id);
+  const isEdit = matchIdx >= 0;
+  const nextList = isEdit
+    ? existing.map((item, idx) => (idx === matchIdx ? normalized : item))
+    : [...existing, normalized];
+  return {
+    ok: true,
+    isEdit,
+    member: normalized,
+    list: nextList,
+  };
+}
+
+function removeFamilyMemberFromList(list, memberId) {
+  const targetId = String(memberId || "").trim();
+  return (Array.isArray(list) ? list : [])
+    .filter((item) => item && String(item.name || "").trim() !== "" && String(item.id || "").trim() !== targetId)
+    .map((item, idx) => normalizeFamilyMemberItem(item, `fm_${idx}`));
+}
+
+function computeUpdatedTotalFamilyMembers(familyMembers) {
+  const count = Array.isArray(familyMembers)
+    ? familyMembers.filter((item) => item && String(item.name || "").trim() !== "").length
+    : 0;
+  return Math.max(1, count + 1);
+}
+
+function applyFamilyMembersUpdateToWorkspace({ workspace, flatId, familyMembers, totalFamilyMembers }) {
+  const ws = workspace && typeof workspace === "object" ? workspace : { ...EMPTY_WORKSPACE };
+  const targetFlatId = String(flatId || "").trim();
+  const nextList = (Array.isArray(familyMembers) ? familyMembers : [])
+    .filter((item) => item && String(item.name || "").trim() !== "")
+    .map((item, idx) => normalizeFamilyMemberItem(item, `fm_${targetFlatId || "flat"}_${idx}`));
+  const nextTotal =
+    Number.isFinite(Number(totalFamilyMembers)) && Number(totalFamilyMembers) > 0
+      ? Math.max(computeUpdatedTotalFamilyMembers(nextList), Number(totalFamilyMembers))
+      : computeUpdatedTotalFamilyMembers(nextList);
+
+  let updatedFlat = null;
+  const nextFlats = (Array.isArray(ws.flats) ? ws.flats : []).map((f) => {
+    if (!f || f.id !== targetFlatId) return f;
+    updatedFlat = {
+      ...f,
+      familyMembers: nextList.map((m) => ({ ...m })),
+      totalFamilyMembers: nextTotal,
+    };
+    return updatedFlat;
+  });
+
+  const targetUid = String(updatedFlat?.uniqueId || updatedFlat?.renterId || "").trim().toUpperCase();
+  const targetName = String(updatedFlat?.renterName || "").trim().toLowerCase();
+  const nextHistory = (Array.isArray(ws.renterHistory) ? ws.renterHistory : []).map((h) => {
+    if (!h || h.flatId !== targetFlatId || String(h.status || "Active") !== "Active") return h;
+    const hUid = String(h.uniqueId || h.renterId || "").trim().toUpperCase();
+    const hName = String(h.renterName || "").trim().toLowerCase();
+    if ((targetUid && hUid && hUid === targetUid) || (targetName && hName === targetName)) {
+      return {
+        ...h,
+        familyMembers: nextList.map((m) => ({ ...m })),
+        totalFamilyMembers: nextTotal,
+      };
+    }
+    return h;
+  });
+
+  return {
+    nextWorkspace: {
+      ...ws,
+      flats: nextFlats,
+      renterHistory: nextHistory,
+    },
+    updatedFlat,
+    familyMembers: nextList,
+    totalFamilyMembers: nextTotal,
+  };
+}
+

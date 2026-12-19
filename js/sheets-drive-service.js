@@ -496,6 +496,64 @@ async function saveRenterLeaveReasonToAppsScript({ record, leaveReason, prop = n
   }
 }
 
+async function saveFamilyMembersToAppsScript({ flat, prop = null, familyMembers = [], totalFamilyMembers = 1 }) {
+  const f = flat && typeof flat === "object" ? flat : {};
+  const flatId = String(f.id || "").trim();
+  if (!flatId) {
+    return { ok: false, error: "Missing flat ID for saving family members." };
+  }
+  const normalizedMembers = (Array.isArray(familyMembers) ? familyMembers : [])
+    .filter((item) => item && String(item.name || "").trim() !== "")
+    .map((item, idx) =>
+      typeof normalizeFamilyMemberItem === "function"
+        ? normalizeFamilyMemberItem(item, `fm_${flatId}_${idx}`)
+        : {
+            id: String(item.id || `fm_${flatId}_${idx}`),
+            name: String(item.name || "").trim(),
+            relation: String(item.relation || "").trim() || "Family",
+            age: String(item.age || "").trim(),
+            mobile: String(item.mobile || "").trim(),
+            aadhaar: String(item.aadhaar || "").trim(),
+          }
+    );
+  const resolvedTotal = Math.max(
+    normalizedMembers.length + 1,
+    Number(totalFamilyMembers) || 0,
+    1
+  );
+  const uid = String(f.uniqueId || f.renterId || "").trim();
+
+  const res = await callAppsScript("save_family_members", {
+    flatId,
+    uniqueId: uid,
+    renterId: uid,
+    renterName: String(f.renterName || "").trim(),
+    familyMembers: normalizedMembers,
+    totalFamilyMembers: resolvedTotal,
+  });
+  if (res.ok) return res;
+
+  try {
+    const nextFlatPayload = {
+      ...f,
+      id: flatId,
+      familyMembers: normalizedMembers,
+      totalFamilyMembers: resolvedTotal,
+    };
+    const renterFd = buildRenterFormData({
+      flat: nextFlatPayload,
+      prop: prop || (f.propertyName ? { id: f.propertyId || "", name: f.propertyName } : null),
+      isNewAssignment: false,
+    });
+    await submitFormDataToAppsScript(renterFd);
+    const flatFd = buildFlatFormData(nextFlatPayload);
+    await submitFormDataToAppsScript(flatFd);
+    return { ok: true, fallbackFormData: true, error: res.error || "" };
+  } catch {
+    return res;
+  }
+}
+
 function buildRenterFormData({ flat, prop, archived = null, isNewAssignment = false, allowExistingUniqueId = false, syncAadhaarByUniqueId = false, historyOnly = false, recordId = "", files = {} }) {
   const fd = new FormData();
   const rawUid = String(flat.uniqueId || flat.renterId || "").trim();
@@ -561,6 +619,14 @@ function buildRenterFormData({ flat, prop, archived = null, isNewAssignment = fa
   appendFormField(fd, "aadhaarBackUrl", safeRemoteUrl(flat.aadhaarBackUrl));
   const family = Array.isArray(flat.familyMembers) ? flat.familyMembers : [];
   appendFormField(fd, "family_count", family.length);
+  appendFormField(fd, "familyMembersJson", JSON.stringify(family.map((fm, idx) => ({
+    id: fm.id || `fm_${flat.id}_${idx}`,
+    name: fm.name || "",
+    relation: fm.relation || "Family",
+    age: fm.age || "",
+    mobile: formatIndianPhoneForStorage(fm.mobile || ""),
+    aadhaar: fm.aadhaar || "",
+  }))));
   family.forEach((fm, idx) => {
     appendFormField(fd, `family_${idx}_id`, fm.id || `fm_${flat.id}_${idx}`);
     appendFormField(fd, `family_${idx}_name`, fm.name || "");
@@ -581,6 +647,15 @@ function buildRenterFormData({ flat, prop, archived = null, isNewAssignment = fa
     appendFormField(fd, "archivedEndDate", archived.endDate || getISTDateString());
     appendFormField(fd, "archivedRentPaymentMode", archived.rentPaymentMode || "Advance");
     appendFormField(fd, "archivedTotalFamilyMembers", Number(archived.totalFamilyMembers) || 1);
+    const archFamily = Array.isArray(archived.familyMembers) ? archived.familyMembers : [];
+    appendFormField(fd, "archivedFamilyMembersJson", JSON.stringify(archFamily.map((fm, idx) => ({
+      id: fm.id || `fm_arch_${idx}`,
+      name: fm.name || "",
+      relation: fm.relation || "Family",
+      age: fm.age || "",
+      mobile: formatIndianPhoneForStorage(fm.mobile || ""),
+      aadhaar: fm.aadhaar || "",
+    }))));
     appendFormField(fd, "archivedRentAmount", Number(archived.rentAmount) || 0);
     appendFormField(fd, "archivedRenterPhotoUrl", safeRemoteUrl(archived.renterPhotoUrl));
     appendFormField(fd, "archivedAadhaarFrontUrl", safeRemoteUrl(archived.aadhaarFrontUrl));

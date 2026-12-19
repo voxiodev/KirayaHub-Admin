@@ -232,6 +232,61 @@ async function executeSaveOrDeleteRenterLeaveReason({ record, leaveReason, sourc
   }
 }
 
+function resetProfileFamilyFormDraft() {
+  state.profileFamilyEditId = "";
+  state.profileFamilyFormDraft = { name: "", relation: "", age: "", mobile: "+91 ", aadhaar: "" };
+}
+
+async function persistProfileFamilyMembers(nextMembers, successToast = "Family member details saved.") {
+  if (!state.profileDraft || !state.profileDraft.flatId) {
+    return { ok: false, error: "No flat selected." };
+  }
+  const flatId = state.profileDraft.flatId;
+  const flat = state.workspace.flats.find((f) => f.id === flatId) || null;
+  const prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) || null : null;
+  if (!flat || getRenterProfileAccessState(flat).fieldsDisabled) {
+    return { ok: false, error: "This flat is vacant." };
+  }
+
+  const nextTotal = computeUpdatedTotalFamilyMembers(nextMembers);
+  const wsUpdate = applyFamilyMembersUpdateToWorkspace({
+    workspace: state.workspace,
+    flatId,
+    familyMembers: nextMembers,
+    totalFamilyMembers: nextTotal,
+  });
+
+  state.profileDraft.familyMembers = wsUpdate.familyMembers.map((m) => ({ ...m }));
+  state.profileDraft.totalFamilyMembers = wsUpdate.totalFamilyMembers;
+  state.workspace = wsUpdate.nextWorkspace;
+  saveWorkspaceSessionCache(state.workspace);
+
+  state.profileFamilySaving = true;
+  renderApp();
+  try {
+    const apiRes = await saveFamilyMembersToAppsScript({
+      flat: wsUpdate.updatedFlat || flat,
+      prop,
+      familyMembers: wsUpdate.familyMembers,
+      totalFamilyMembers: wsUpdate.totalFamilyMembers,
+    });
+    state.profileFamilySaving = false;
+    state.lastSheetSyncMs = Date.now();
+    renderApp();
+    if (apiRes.ok) {
+      showToast(successToast);
+    } else {
+      showToast(`Saved locally. Sync warning: ${apiRes.error || "Please try again."}`);
+    }
+    return apiRes;
+  } catch (err) {
+    state.profileFamilySaving = false;
+    renderApp();
+    showToast(err instanceof Error ? `Saved locally. Sync error: ${err.message}` : "Saved locally. Sync failed.");
+    return { ok: false, error: err instanceof Error ? err.message : "Sync failed." };
+  }
+}
+
 function stopSessionMonitors() {
   khSingleDeviceSession.unsubscribe();
   const unsubKeys = [
@@ -1470,16 +1525,57 @@ document.addEventListener("click", async (e) => {
     }
     const bhkStep = target.closest("[data-bhk-step]");
     if (bhkStep && state.profileDraft) {
+      const currentFlat = state.workspace.flats.find((f) => f.id === state.profileDraft.flatId);
+      if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
       const [key, deltaStr] = bhkStep.getAttribute("data-bhk-step").split(":");
       state.profileDraft.bhk[key] = Math.max(0, Number(state.profileDraft.bhk[key] || 0) + Number(deltaStr));
       renderApp();
       return;
     }
+    const editFm = target.closest("[data-edit-fm]");
+    if (editFm && state.profileDraft) {
+      if (state.profileFamilySaving) return;
+      const id = String(editFm.getAttribute("data-edit-fm") || "");
+      const fm = (state.profileDraft.familyMembers || []).find((m) => String(m.id || "") === id);
+      if (fm) {
+        state.profileFamilyEditId = String(fm.id || "");
+        state.profileFamilyFormDraft = {
+          name: String(fm.name || ""),
+          relation: String(fm.relation || ""),
+          age: String(fm.age || ""),
+          mobile: fm.mobile ? formatIndianPhoneDisplay(fm.mobile) : "+91 ",
+          aadhaar: fm.aadhaar ? formatAadhaarNumber(fm.aadhaar) : "",
+        };
+        renderApp();
+        const nameInput = document.getElementById("kh-fm-name");
+        if (nameInput) {
+          focusElementWithoutScroll(nameInput);
+          try { nameInput.setSelectionRange(nameInput.value.length, nameInput.value.length); } catch {}
+        }
+      }
+      return;
+    }
     const remFm = target.closest("[data-remove-fm]");
     if (remFm && state.profileDraft) {
-      const id = remFm.getAttribute("data-remove-fm");
-      const fm = (state.profileDraft.familyMembers || []).find((m) => m.id === id);
-      openDeleteConfirmModal({ kind: "family_member", title: "Delete Family Member?", detail: "This family member entry will be removed from the tenant profile.", familyMemberId: id, summaryRows: fm ? [{ label: "Member Name", value: fm.name || "" }, { label: "Relation", value: fm.relation || "Family" }] : [] });
+      if (state.profileFamilySaving) return;
+      const id = String(remFm.getAttribute("data-remove-fm") || "");
+      const fm = (state.profileDraft.familyMembers || []).find((m) => String(m.id || "") === id);
+      openDeleteConfirmModal({
+        kind: "family_member",
+        title: "Delete Family Member?",
+        detail: "This family member entry will be permanently deleted from the tenant profile and saved records.",
+        cancelLabel: "Cancel",
+        confirmLabel: "Yes, Delete",
+        familyMemberId: id,
+        summaryRows: fm
+          ? [
+              { label: "Member Name", value: fm.name || "" },
+              { label: "Relation", value: fm.relation || "Family" },
+              ...(fm.age ? [{ label: "Age", value: `${fm.age} yrs` }] : []),
+              ...(fm.mobile ? [{ label: "Mobile", value: fm.mobile }] : []),
+            ]
+          : [],
+      });
       return;
     }
     const historyImgBtn = target.closest("[data-history-img-bill][data-history-img-slot]");
@@ -1726,9 +1822,10 @@ document.addEventListener("click", async (e) => {
     }
     const docDeleteBtn = target.closest("[data-doc-delete]");
     if (docDeleteBtn && state.profileDraft) {
+      const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
+      if (getRenterProfileAccessState(flat).fieldsDisabled) return;
       const key = docDeleteBtn.getAttribute("data-doc-delete");
       const docLabel = key === "aadhaarFront" ? "Aadhaar Front" : key === "aadhaarBack" ? "Aadhaar Back" : "Renter Photo";
-      const flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
       openDeleteConfirmModal({ kind: "kyc_photo", title: `Delete ${docLabel}?`, detail: "This will permanently delete the uploaded photo.", docKey: key, docLabel, summaryRows: [{ label: "Document", value: docLabel }, flat ? { label: "Flat / Renter", value: [flat.flatName, flat.renterName].filter(Boolean).join(" — ") } : null].filter(Boolean) });
       return;
     }
@@ -1821,22 +1918,69 @@ document.addEventListener("click", async (e) => {
     } else if (action === "open-family-modal") {
       const currentFlat = state.workspace.flats.find((f) => f.id === (state.profileDraft?.flatId || state.selectedFlatId));
       if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
+      resetProfileFamilyFormDraft();
+      state.profileFamilySaving = false;
       state.profileFamilyModalOpen = true;
       renderApp();
-    }
-    else if (action === "close-family-modal") { state.profileFamilyModalOpen = false; renderApp(); }
-    else if (action === "add-family-member" && state.profileDraft) {
+    } else if (action === "close-family-modal") {
+      if (state.profileFamilySaving) return;
+      resetProfileFamilyFormDraft();
+      state.profileFamilyModalOpen = false;
+      renderApp();
+    } else if (action === "cancel-edit-family-member") {
+      if (state.profileFamilySaving) return;
+      resetProfileFamilyFormDraft();
+      renderApp();
+    } else if ((action === "add-family-member" || action === "save-edit-family-member") && state.profileDraft) {
+      if (state.profileFamilySaving) return;
       const currentFlat = state.workspace.flats.find((f) => f.id === state.profileDraft.flatId);
       if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
-      const name = (document.getElementById("kh-fm-name")?.value || "").trim();
-      if (name) {
-        const fmMobEl = document.getElementById("kh-fm-mob");
-        const fmPhoneCheck = validateIndianPhone(fmMobEl?.value || "", { required: false, label: "Family Member Mobile" });
-        if (!fmPhoneCheck.valid) { if (fmMobEl) fmMobEl.focus(); showToast(fmPhoneCheck.error); return; }
-        state.profileDraft.familyMembers = [...(state.profileDraft.familyMembers || []), { id: `fm_${Date.now()}`, name, relation: (document.getElementById("kh-fm-rel")?.value || "").trim() || "Family", age: (document.getElementById("kh-fm-age")?.value || "").trim(), mobile: fmPhoneCheck.formattedStorage, aadhaar: (document.getElementById("kh-fm-aadhaar")?.value || "").trim() }];
-        state.profileDraft.totalFamilyMembers = state.profileDraft.familyMembers.length + 1;
-        renderApp();
+      const nameEl = document.getElementById("kh-fm-name");
+      const relEl = document.getElementById("kh-fm-rel");
+      const ageEl = document.getElementById("kh-fm-age");
+      const fmMobEl = document.getElementById("kh-fm-mob");
+      const fmAadhaarEl = document.getElementById("kh-fm-aadhaar");
+      const draft = state.profileFamilyFormDraft || {};
+      const name = String(nameEl ? nameEl.value : draft.name || "").trim();
+      if (!name) {
+        showToast("Please enter the family member's name.");
+        if (nameEl) nameEl.focus();
+        return;
       }
+      const rawMob = String(fmMobEl ? fmMobEl.value : draft.mobile || "");
+      const fmPhoneCheck = validateIndianPhone(rawMob, { required: false, label: "Family Member Mobile" });
+      if (!fmPhoneCheck.valid) {
+        if (fmMobEl) fmMobEl.focus();
+        showToast(fmPhoneCheck.error);
+        return;
+      }
+      const rawAadhaar = String(fmAadhaarEl ? fmAadhaarEl.value : draft.aadhaar || "");
+      const fmAadhaarCheck = validateOptionalAadhaar(rawAadhaar);
+      if (!fmAadhaarCheck.valid) {
+        if (fmAadhaarEl) fmAadhaarEl.focus();
+        showToast(fmAadhaarCheck.error);
+        return;
+      }
+      const isEditAction = action === "save-edit-family-member" && Boolean(state.profileFamilyEditId);
+      const targetMemberId = isEditAction ? String(state.profileFamilyEditId) : `fm_${Date.now()}`;
+      const memberPayload = {
+        id: targetMemberId,
+        name,
+        relation: String(relEl ? relEl.value : draft.relation || "").trim() || "Family",
+        age: String(ageEl ? ageEl.value : draft.age || "").trim(),
+        mobile: fmPhoneCheck.formattedStorage,
+        aadhaar: fmAadhaarCheck.formatted,
+      };
+      const upserted = upsertFamilyMemberInList(state.profileDraft.familyMembers || [], memberPayload);
+      if (!upserted.ok) {
+        showToast(upserted.error || "Unable to save family member.");
+        return;
+      }
+      resetProfileFamilyFormDraft();
+      await persistProfileFamilyMembers(
+        upserted.list,
+        upserted.isEdit ? "Family member updated & saved." : "Family member added & saved."
+      );
     } else if (action === "open-shift-modal") {
       const currentFlat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
       const effectiveName = String((state.profileDraft && state.profileDraft.flatId === state.selectedFlatId ? state.profileDraft.renterName : currentFlat?.renterName) || "").trim();
@@ -1862,7 +2006,7 @@ document.addEventListener("click", async (e) => {
       try {
         const shiftApiRes = await callAppsScript("shift_flat", { sourceFlatId: src.id, targetFlatId: dst.id, sourceFlat: vacatedSourceFlat, targetFlat: shiftedTargetFlat, archivedRecord: archivedShiftedRecord || null, activeTargetHistoryRecord: activeTargetHistoryRecord || null }).catch(() => null);
         let finalTargetFlat = shiftedTargetFlat;
-        const finalSourceFlat = { ...vacatedSourceFlat, renterStatus: "Vacant", status: "Vacant", shiftText: "", openingDue: 0, openingAdvance: 0, due: 0, advance: 0, carriedForwardDue: 0, carriedForwardAdvance: 0, carriedForwardAmount: 0, carriedForwardType: "" };
+        const finalSourceFlat = { ...vacatedSourceFlat, familyMembers: [], totalFamilyMembers: 0, renterStatus: "Vacant", status: "Vacant", shiftText: "", openingDue: 0, openingAdvance: 0, due: 0, advance: 0, carriedForwardDue: 0, carriedForwardAdvance: 0, carriedForwardAmount: 0, carriedForwardType: "" };
         let finalArchivedRecord = archivedShiftedRecord, finalActiveTargetHistory = activeTargetHistoryRecord, finalNextHistory = nextHistory;
         const shiftServerData = shiftApiRes && shiftApiRes.ok ? (shiftApiRes.data && typeof shiftApiRes.data === "object" ? shiftApiRes.data : shiftApiRes.raw || shiftApiRes) : null;
         if (shiftServerData && (Number.isFinite(Number(shiftServerData.netBalance)) || Number.isFinite(Number(shiftServerData.openingDue)) || Number.isFinite(Number(shiftServerData.dueAmount)) || Number.isFinite(Number(shiftServerData.openingAdvance)) || Number.isFinite(Number(shiftServerData.advanceAmount)))) {
@@ -1873,14 +2017,22 @@ document.addEventListener("click", async (e) => {
           const srvNewShiftText = String(shiftServerData.shiftText || shiftedTargetFlat.shiftText || "").trim();
           const srvOldShiftText = String(shiftServerData.oldShiftText || archivedShiftedRecord?.shiftText || "").trim();
           const srvRemBal = srvDue > 0 ? srvDue : srvAdv > 0 ? -srvAdv : 0;
-          finalTargetFlat = { ...shiftedTargetFlat, status: "Active", renterStatus: "Active", shiftText: srvNewShiftText, openingDue: srvDue, openingAdvance: srvAdv, due: srvDue, advance: srvAdv, remainingBalance: srvRemBal, carriedForwardDue: srvDue, carriedForwardAdvance: srvAdv, carriedForwardAmount: srvCfAmt, carriedForwardType: srvCfType };
+          const srvFamily =
+            Array.isArray(shiftServerData.targetFlat?.familyMembers) && shiftServerData.targetFlat.familyMembers.length > 0
+              ? shiftServerData.targetFlat.familyMembers
+              : shiftedTargetFlat.familyMembers;
+          const srvTotalFamily = Math.max(
+            Array.isArray(srvFamily) && srvFamily.length > 0 ? srvFamily.length + 1 : 1,
+            Number(shiftServerData.targetFlat?.totalFamilyMembers ?? shiftedTargetFlat.totalFamilyMembers) || 0
+          );
+          finalTargetFlat = { ...shiftedTargetFlat, familyMembers: srvFamily, totalFamilyMembers: srvTotalFamily, status: "Active", renterStatus: "Active", shiftText: srvNewShiftText, openingDue: srvDue, openingAdvance: srvAdv, due: srvDue, advance: srvAdv, remainingBalance: srvRemBal, carriedForwardDue: srvDue, carriedForwardAdvance: srvAdv, carriedForwardAmount: srvCfAmt, carriedForwardType: srvCfType };
           if (archivedShiftedRecord) {
             const srvArchivedId = String(shiftServerData.archivedRecord?.id || archivedShiftedRecord.id);
             finalArchivedRecord = { ...archivedShiftedRecord, id: srvArchivedId, status: "Shifted", shiftText: srvOldShiftText, openingDue: 0, openingAdvance: 0, due: 0, advance: 0, remainingBalance: 0, carriedForwardDue: 0, carriedForwardAdvance: 0, carriedForwardAmount: 0, carriedForwardType: "" };
           }
           if (activeTargetHistoryRecord) {
             const srvActiveId = String(shiftServerData.activeTargetHistoryRecord?.id || activeTargetHistoryRecord.id);
-            finalActiveTargetHistory = { ...activeTargetHistoryRecord, id: srvActiveId, status: "Active", shiftText: srvNewShiftText, openingDue: srvDue, openingAdvance: srvAdv, due: srvDue, advance: srvAdv, remainingBalance: srvRemBal, carriedForwardDue: srvDue, carriedForwardAdvance: srvAdv, carriedForwardAmount: srvCfAmt, carriedForwardType: srvCfType };
+            finalActiveTargetHistory = { ...activeTargetHistoryRecord, familyMembers: srvFamily.map((fm) => ({ ...fm })), totalFamilyMembers: srvTotalFamily, id: srvActiveId, status: "Active", shiftText: srvNewShiftText, openingDue: srvDue, openingAdvance: srvAdv, due: srvDue, advance: srvAdv, remainingBalance: srvRemBal, carriedForwardDue: srvDue, carriedForwardAdvance: srvAdv, carriedForwardAmount: srvCfAmt, carriedForwardType: srvCfType };
           }
           if (Array.isArray(nextHistory)) finalNextHistory = nextHistory.map((item) => activeTargetHistoryRecord && item.id === activeTargetHistoryRecord.id ? finalActiveTargetHistory : archivedShiftedRecord && item.id === archivedShiftedRecord.id ? finalArchivedRecord : item);
         } else {
@@ -1897,6 +2049,7 @@ document.addEventListener("click", async (e) => {
         await syncRenterShiftToFirebaseAccount({ uniqueId: finalTargetFlat.uniqueId || finalTargetFlat.renterId || "", renterName: finalTargetFlat.renterName || "", sourcePropertyName: srcProp?.name || "", sourceFlatName: src.flatName || "", targetPropertyName: dstProp?.name || "", targetFlatName: finalTargetFlat.flatName || "" }).catch(() => {});
         state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => f.id === src.id ? finalSourceFlat : f.id === dst.id ? finalTargetFlat : f), renterHistory: finalNextHistory || state.workspace.renterHistory };
         saveWorkspaceSessionCache(state.workspace);
+        state.profileFamilyModalOpen = false; resetProfileFamilyFormDraft(); state.profileFamilySaving = false;
         state.profileShiftModalOpen = false; state.profileShiftPropertyFilter = "all"; state.profileShiftTargetFlatId = ""; state.profileShiftSubmitting = false;
         clearCalcOverridesForFlat(src.id); clearCalcOverridesForFlat(dst.id);
         state.selectedPropertyId = dst.propertyId; state.selectedFlatId = dst.id; state.flatActiveTab = "profile"; state.profileDraft = null; state.calcDraft = null; state.lastSheetSyncMs = Date.now();
@@ -1912,6 +2065,10 @@ document.addEventListener("click", async (e) => {
         const nextFlatName = (d.flatName || flat.flatName || "").trim() || flat.flatName;
         if (action === "save-utility-rates" && hasDuplicateFlatName(state.workspace.flats, flat.propertyId, nextFlatName, flat.id)) { showToast(DUPLICATE_FLAT_ERROR); return; }
         const profileAccess = getRenterProfileAccessState(flat);
+        if (profileAccess.fieldsDisabled) {
+          showToast("This flat is currently Vacant. Add a new renter from the Add Renter section.");
+          return;
+        }
         if (action === "save-renter-profile") {
           if (state.profileSaving) return;
           if (!profileAccess.canSaveRenterProfile) {
@@ -2133,9 +2290,13 @@ document.addEventListener("click", async (e) => {
           markCalcFieldTouched("installments"); markCalcFieldTouched("totalPaid");
           showToast("Split installment deleted.");
         } else if (req.kind === "family_member" && state.profileDraft && req.familyMemberId) {
-          state.profileDraft.familyMembers = (state.profileDraft.familyMembers || []).filter((m) => m.id !== req.familyMemberId);
-          state.profileDraft.totalFamilyMembers = Math.max(1, state.profileDraft.familyMembers.length + 1);
-          showToast("Family member deleted.");
+          const nextMembers = removeFamilyMemberFromList(state.profileDraft.familyMembers || [], req.familyMemberId);
+          if (String(state.profileFamilyEditId || "") === String(req.familyMemberId)) {
+            resetProfileFamilyFormDraft();
+          }
+          state.confirmDeleteBill = null;
+          state.confirmDeleteAction = null;
+          await persistProfileFamilyMembers(nextMembers, "Family member deleted & saved.");
         } else if (req.kind === "property" && req.propertyId) {
           const pid = req.propertyId, propObj = state.workspace.properties.find((p) => p.id === pid);
           const cascade = collectCascadingDeleteArtifacts({ kind: "property", targetId: pid, flats: state.workspace.flats, renterHistory: state.workspace.renterHistory, bills: state.workspace.bills, expenses: state.workspace.expenses, messages: state.workspace.messages });
@@ -2456,7 +2617,13 @@ document.addEventListener("click", async (e) => {
       saveWorkspaceSessionCache(state.workspace);
       state.rhEditingDraft = null; state.rhDocUploadingSlot = ""; renderApp();
       showToast("Renter profile updated & saved.");
-    } else if (action === "sync-drive-now") await runDriveMonitorScan(true);
+    } else if (action === "sync-drive-now") {
+      if (actionEl.getAttribute("data-testid") === "profile-sync-drive-btn") {
+        const currentFlat = state.workspace.flats.find((f) => f.id === state.selectedFlatId);
+        if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
+      }
+      await runDriveMonitorScan(true);
+    }
     else if (action === "close-edit-user") { state.editingUser = null; renderApp(); }
     else if (action === "edit-perm-select-all" && state.editingUser) { const allOn = {}; for (const m of SITE4_PERMISSION_MODULES) allOn[m.key] = true; state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value ?? state.editingUser.name, email: document.getElementById("kh-eu-email")?.value ?? state.editingUser.email, password: document.getElementById("kh-eu-password")?.value ?? state.editingUser.password, role: document.getElementById("kh-eu-role")?.value || state.editingUser.role, permissions: allOn }; renderApp(); }
     else if (action === "edit-perm-clear-all" && state.editingUser) { const allOff = {}; for (const m of SITE4_PERMISSION_MODULES) allOff[m.key] = false; state.editingUser = { ...state.editingUser, name: document.getElementById("kh-eu-name")?.value ?? state.editingUser.name, email: document.getElementById("kh-eu-email")?.value ?? state.editingUser.email, password: document.getElementById("kh-eu-password")?.value ?? state.editingUser.password, role: document.getElementById("kh-eu-role")?.value || state.editingUser.role, permissions: allOff }; renderApp(); }
@@ -2695,6 +2862,18 @@ document.addEventListener("input", (e) => {
     refreshIcons();
     return;
   }
+  if (el.id === "kh-fm-name" || el.id === "kh-fm-rel" || el.id === "kh-fm-age" || el.id === "kh-fm-mob" || el.id === "kh-fm-aadhaar") {
+    if (el.id === "kh-fm-aadhaar") applyAadhaarMaskToInput(el);
+    const cur = state.profileFamilyFormDraft || { name: "", relation: "", age: "", mobile: "+91 ", aadhaar: "" };
+    state.profileFamilyFormDraft = {
+      name: String(document.getElementById("kh-fm-name")?.value ?? cur.name ?? ""),
+      relation: String(document.getElementById("kh-fm-rel")?.value ?? cur.relation ?? ""),
+      age: String(document.getElementById("kh-fm-age")?.value ?? cur.age ?? ""),
+      mobile: String(document.getElementById("kh-fm-mob")?.value ?? cur.mobile ?? "+91 "),
+      aadhaar: String(document.getElementById("kh-fm-aadhaar")?.value ?? cur.aadhaar ?? ""),
+    };
+    return;
+  }
   if (el.id === "kh-renter-aadhaar") {
     const formatted = applyAadhaarMaskToInput(el);
     el.classList.remove("border-red-500", "ring-1", "ring-red-500/40"); el.classList.add("border-white/20"); el.setAttribute("aria-invalid", "false");
@@ -2722,11 +2901,9 @@ document.addEventListener("input", (e) => {
   if (profField && state.profileDraft) {
     if ("readOnly" in el && el.readOnly) return;
     if ("disabled" in el && el.disabled) return;
-    if (RENTER_PROFILE_LOCKED_FIELDS.has(profField)) {
-      const currentFlat = state.workspace.flats.find((f) => f.id === state.profileDraft.flatId);
-      if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
-      if (profField === "renterStatus" && el.value !== "Active" && el.value !== "Left") return;
-    }
+    const currentFlat = state.workspace.flats.find((f) => f.id === state.profileDraft.flatId);
+    if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
+    if (RENTER_PROFILE_LOCKED_FIELDS.has(profField) && profField === "renterStatus" && el.value !== "Active" && el.value !== "Left") return;
     state.profileDraft[profField] = profField === "aadhaarNumber" ? applyAadhaarMaskToInput(el) : el.value;
     return;
   }
@@ -2753,9 +2930,19 @@ document.addEventListener("input", (e) => {
   const rhReactivateField = el.getAttribute("data-rh-reactivate-field");
   if (rhReactivateField && state.rhReactivateModal) { state.rhReactivateModal[rhReactivateField] = el.value; return; }
   const bhkField = el.getAttribute("data-bhk-field");
-  if (bhkField && state.profileDraft) { state.profileDraft.bhk[bhkField] = el.value; return; }
+  if (bhkField && state.profileDraft) {
+    const currentFlat = state.workspace.flats.find((f) => f.id === state.profileDraft.flatId);
+    if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
+    state.profileDraft.bhk[bhkField] = el.value;
+    return;
+  }
   const chkField = el.getAttribute("data-chk-field");
-  if (chkField && state.profileDraft) { state.profileDraft.checklist[chkField] = el.type === "number" ? Number(el.value) || 0 : el.value; return; }
+  if (chkField && state.profileDraft) {
+    const currentFlat = state.workspace.flats.find((f) => f.id === state.profileDraft.flatId);
+    if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
+    state.profileDraft.checklist[chkField] = el.type === "number" ? Number(el.value) || 0 : el.value;
+    return;
+  }
   if (el.id === "kh-rh-search" || el.id === "kh-reg-search") {
     const pos = el.selectionStart;
     if (el.id === "kh-rh-search") state.rhSearch = el.value; else state.registerUserSearch = el.value;
@@ -2918,11 +3105,9 @@ document.addEventListener("change", async (e) => {
   if (profChangeField && state.profileDraft) {
     if ("readOnly" in el && el.readOnly) return;
     if ("disabled" in el && el.disabled) return;
-    if (RENTER_PROFILE_LOCKED_FIELDS.has(profChangeField)) {
-      const currentFlat = state.workspace.flats.find((f) => f.id === state.profileDraft.flatId);
-      if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
-      if (profChangeField === "renterStatus" && el.value !== "Active" && el.value !== "Left") return;
-    }
+    const currentFlat = state.workspace.flats.find((f) => f.id === state.profileDraft.flatId);
+    if (getRenterProfileAccessState(currentFlat).fieldsDisabled) return;
+    if (RENTER_PROFILE_LOCKED_FIELDS.has(profChangeField) && profChangeField === "renterStatus" && el.value !== "Active" && el.value !== "Left") return;
     state.profileDraft[profChangeField] = profChangeField === "aadhaarNumber" ? applyAadhaarMaskToInput(el) : el.value;
     return;
   }
@@ -3094,6 +3279,7 @@ document.addEventListener("change", async (e) => {
   const docUpload = el.getAttribute("data-doc-upload");
   if (docUpload && el.files?.[0] && state.profileDraft) {
     const file = el.files[0], flat = state.workspace.flats.find((f) => f.id === state.selectedFlatId), prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
+    if (getRenterProfileAccessState(flat).fieldsDisabled) { el.value = ""; return; }
     const urlField = docUpload === "aadhaarFront" || docUpload === "aadhaarFrontUrl" ? "aadhaarFrontUrl" : docUpload === "aadhaarBack" || docUpload === "aadhaarBackUrl" ? "aadhaarBackUrl" : "renterPhotoUrl";
     const fileField = urlField === "aadhaarFrontUrl" ? "aadhaarFrontFile" : urlField === "aadhaarBackUrl" ? "aadhaarBackFile" : "renterPhotoFile";
     const slotName = urlField === "aadhaarFrontUrl" ? "aadhaarFront" : urlField === "aadhaarBackUrl" ? "aadhaarBack" : "renterPhoto";

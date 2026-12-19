@@ -2412,8 +2412,13 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 }
 .kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger {
   background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
+  border-color: #f59e0b !important;
   color: #0f172a !important;
+}
+.kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger tbody > tr > td.kh-history-month-cell {
+  border-color: #fde68a !important;
+  border-left: 3px solid #f59e0b !important;
+  border-right: 1px solid #fcd34d !important;
 }
 .kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page .kh-history-ledger .kh-meter-line-primary {
   color: #1e293b !important;
@@ -2558,7 +2563,7 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 /* Dark Theme History Billing Table */
 .kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger {
   background-color: #0f172a !important;
-  border-color: #334155 !important;
+  border-color: rgba(251, 191, 36, 0.55) !important;
   color: #f8fafc !important;
 }
 .kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-history-ledger-header {
@@ -2588,6 +2593,11 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 }
 .kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger tbody > tr:hover {
   background-color: rgba(56, 189, 248, 0.1) !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger tbody > tr > td.kh-history-month-cell {
+  border-color: rgba(251, 191, 36, 0.28) !important;
+  border-left: 3px solid rgba(251, 191, 36, 0.75) !important;
+  border-right: 1px solid rgba(251, 191, 36, 0.3) !important;
 }
 .kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-history-month-cell,
 .kh-app-shell[data-theme="dark"] .kh-flat-fullscreen-page .kh-history-ledger .kh-history-month-cell span {
