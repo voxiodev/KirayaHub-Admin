@@ -1,11 +1,18 @@
 /* ============================================================================
- * KIRAYAHUB — STANDALONE PWA ENGINE (CANVAS PNG ICONS, DYNAMIC BLOB MANIFEST,
- * DIRECT NATIVE INSTALL, NETWORK-FIRST AUTO-UPDATES & STANDALONE AUTO-HIDE)
+ * KIRAYAHUB — STANDALONE PWA ENGINE (STATIC WEBAPK MANIFEST, VERSIONED PNG
+ * ICONS, DYNAMIC STATUS-BAR THEME SYNC, DIRECT NATIVE INSTALL & AUTO-UPDATES)
  * ========================================================================== */
 "use strict";
 
 const KH_PWA_DISMISS_KEY = "kh_pwa_install_dismissed_until_v1";
 const KH_PWA_DISMISS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+const KH_PWA_ICON_VERSION = "5";
+const KH_PWA_THEME_DARK = "#070d19";
+const KH_PWA_THEME_LIGHT = "#ffffff";
+
+function resolvePwaThemeColor(theme) {
+  return String(theme || "").trim().toLowerCase() === "light" ? KH_PWA_THEME_LIGHT : KH_PWA_THEME_DARK;
+}
 
 function detectPwaPlatform(userAgent) {
   const ua = String(userAgent || "").toLowerCase();
@@ -72,8 +79,8 @@ function buildDynamicPwaManifestObject(baseHref, icons = {}) {
     display: "standalone",
     display_override: ["standalone", "minimal-ui"],
     orientation: "portrait-primary",
-    theme_color: "#007BFF",
-    background_color: "#070d19",
+    theme_color: KH_PWA_THEME_DARK,
+    background_color: KH_PWA_THEME_DARK,
     prefer_related_applications: false,
     categories: ["business", "finance", "productivity"],
     icons: [
@@ -263,67 +270,111 @@ function generateKirayaHubCanvasIcon(size, options = {}) {
     isEmbeddedIframe = true;
   }
 
-  // Generate real PNG icons via HTML5 Canvas immediately on load so logo never breaks on GitHub Pages
-  const generatedIcons = {
-    icon192: generateKirayaHubCanvasIcon(192, { maskable: false }) || "./pwa-192x192.png",
-    icon512: generateKirayaHubCanvasIcon(512, { maskable: false }) || "./pwa-512x512.png",
-    maskable512: generateKirayaHubCanvasIcon(512, { maskable: true }) || "./pwa-maskable-512x512.png",
-    appleTouch180: generateKirayaHubCanvasIcon(180, { maskable: true }) || "./apple-touch-icon.png",
+  // Use real static PNG icons from the server (never overwrite <link rel="manifest"> with a
+  // blob: URL, because Android Chrome rejects blob manifests for standalone WebAPK installs
+  // and falls back to a Chrome shortcut that displays the address / copy-URL bar).
+  const staticIcons = {
+    icon192: `./pwa-192x192.png?v=${KH_PWA_ICON_VERSION}`,
+    icon512: `./pwa-512x512.png?v=${KH_PWA_ICON_VERSION}`,
+    maskable512: `./pwa-maskable-512x512.png?v=${KH_PWA_ICON_VERSION}`,
+    appleTouch180: `./apple-touch-icon.png?v=${KH_PWA_ICON_VERSION}`,
+    svg: `./icon.svg?v=${KH_PWA_ICON_VERSION}`,
   };
 
-  let dynamicManifestBlobUrl = "";
-
-  function injectDynamicCanvasManifestAndIcons() {
+  function ensureStaticManifestAndIcons() {
     if (!document.head) return;
 
-    // Update favicon & apple-touch-icon with crisp Canvas-generated PNGs
-    if (generatedIcons.appleTouch180.startsWith("data:image/png")) {
-      let appleLink = document.querySelector('link[rel="apple-touch-icon"]');
-      if (!appleLink) {
-        appleLink = document.createElement("link");
-        appleLink.rel = "apple-touch-icon";
-        document.head.appendChild(appleLink);
-      }
-      appleLink.href = generatedIcons.appleTouch180;
+    let manifestLink = document.querySelector('link[rel="manifest"]');
+    if (!manifestLink) {
+      manifestLink = document.createElement("link");
+      manifestLink.rel = "manifest";
+      document.head.appendChild(manifestLink);
+    }
+    manifestLink.removeAttribute("crossorigin");
+    const rawManifestHref = manifestLink.getAttribute("href") || "";
+    if (!rawManifestHref || rawManifestHref.startsWith("blob:")) {
+      manifestLink.setAttribute("href", "./manifest.json");
     }
 
-    if (generatedIcons.icon192.startsWith("data:image/png")) {
-      let favLink = document.querySelector('link[rel="icon"]');
-      if (!favLink) {
-        favLink = document.createElement("link");
-        favLink.rel = "icon";
-        document.head.appendChild(favLink);
-      }
-      favLink.type = "image/png";
-      favLink.href = generatedIcons.icon192;
+    let appleLink = document.querySelector('link[rel="apple-touch-icon"]');
+    if (!appleLink) {
+      appleLink = document.createElement("link");
+      appleLink.rel = "apple-touch-icon";
+      document.head.appendChild(appleLink);
     }
+    appleLink.setAttribute("href", staticIcons.appleTouch180);
 
-    // Build and inject dynamic manifest.json Blob URL embedding the Canvas PNG Data URLs
-    try {
-      const manifestObj = buildDynamicPwaManifestObject(window.location.href, generatedIcons);
-      const manifestBlob = new Blob([JSON.stringify(manifestObj, null, 2)], {
-        type: "application/manifest+json",
-      });
-      const blobUrl = URL.createObjectURL(manifestBlob);
-      if (dynamicManifestBlobUrl && dynamicManifestBlobUrl !== blobUrl) {
-        try {
-          URL.revokeObjectURL(dynamicManifestBlobUrl);
-        } catch {}
-      }
-      dynamicManifestBlobUrl = blobUrl;
-
-      let manifestLink = document.querySelector('link[rel="manifest"]');
-      if (!manifestLink) {
-        manifestLink = document.createElement("link");
-        manifestLink.rel = "manifest";
-        document.head.appendChild(manifestLink);
-      }
-      manifestLink.removeAttribute("crossorigin");
-      manifestLink.href = blobUrl;
-    } catch {}
+    let pngFav = document.querySelector('link[rel="icon"][type="image/png"]');
+    if (!pngFav) {
+      pngFav = document.createElement("link");
+      pngFav.rel = "icon";
+      pngFav.type = "image/png";
+      pngFav.sizes = "192x192";
+      document.head.appendChild(pngFav);
+    }
+    pngFav.setAttribute("href", staticIcons.icon192);
   }
 
-  injectDynamicCanvasManifestAndIcons();
+  function syncThemeColor() {
+    if (!document.head) return KH_PWA_THEME_DARK;
+    const shell = document.querySelector(".kh-app-shell");
+    let activeTheme = shell ? shell.getAttribute("data-theme") : "";
+    if (!activeTheme) {
+      try {
+        const saved = String(window.localStorage.getItem("kh_theme_mode") || "").trim().toLowerCase();
+        if (saved === "light" || saved === "dark") {
+          activeTheme = saved;
+        } else if (
+          saved === "system" &&
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-color-scheme: light)").matches
+        ) {
+          activeTheme = "light";
+        }
+      } catch {}
+    }
+    if (!activeTheme && document.body?.getAttribute("data-page") === "login") {
+      activeTheme = "light";
+    }
+    const color = resolvePwaThemeColor(activeTheme || "dark");
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    if (meta.getAttribute("content") !== color) {
+      meta.setAttribute("content", color);
+    }
+    return color;
+  }
+
+  ensureStaticManifestAndIcons();
+  syncThemeColor();
+
+  // Keep mobile status bar / notification bar color synced whenever theme toggles
+  if (typeof MutationObserver === "function") {
+    const themeObserver = new MutationObserver(() => {
+      syncThemeColor();
+    });
+    const attachThemeObserver = () => {
+      const rootEl = document.getElementById("root") || document.body;
+      if (rootEl) {
+        themeObserver.observe(rootEl, {
+          attributes: true,
+          attributeFilter: ["data-theme"],
+          subtree: true,
+          childList: true,
+        });
+      }
+      syncThemeColor();
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", attachThemeObserver);
+    } else {
+      attachThemeObserver();
+    }
+  }
 
   const pwaState = {
     deferredPrompt: window.__khDeferredInstallPrompt || null,
@@ -390,18 +441,19 @@ function generateKirayaHubCanvasIcon(size, options = {}) {
     return host;
   }
 
-  function syncCanvasLogoImages() {
-    if (!generatedIcons.icon192) return;
+  function syncAppLogoImages() {
+    if (!staticIcons.icon192) return;
     const logoImgs = document.querySelectorAll('img[data-kh-pwa-logo="true"]');
     logoImgs.forEach((img) => {
-      if (img instanceof HTMLImageElement && img.src !== generatedIcons.icon192) {
-        img.src = generatedIcons.icon192;
+      if (img instanceof HTMLImageElement && img.getAttribute("src") !== staticIcons.icon192) {
+        img.setAttribute("src", staticIcons.icon192);
       }
     });
   }
 
   function syncInstallTriggerButtons() {
-    syncCanvasLogoImages();
+    syncAppLogoImages();
+    syncThemeColor();
     const showInstallCard = shouldShowPwaInstallCard({ isInstalled: pwaState.isInstalled });
     const headerBtns = document.querySelectorAll('[data-testid="pwa-header-install-btn"]');
     headerBtns.forEach((btn) => {
@@ -438,7 +490,7 @@ function generateKirayaHubCanvasIcon(size, options = {}) {
     const host = ensurePwaHost();
     if (!host) return;
 
-    const iconSrc = generatedIcons.icon192;
+    const iconSrc = staticIcons.icon192;
     const bannerHtml = "";
 
     // Manual guide modal is shown ONLY on iOS Safari (never on Android!)
@@ -800,8 +852,8 @@ function generateKirayaHubCanvasIcon(size, options = {}) {
       hasDeferredPrompt: Boolean(pwaState.deferredPrompt),
       autoUpdateEnabled: true,
     }),
-    getAppIconDataUrl: () => generatedIcons.icon192,
-    getManifestBlobUrl: () => dynamicManifestBlobUrl,
+    getAppIconDataUrl: () => staticIcons.icon192,
+    syncThemeColor,
     setDeferredPrompt,
     triggerInstall: triggerInstallFlow,
     dismissBanner: dismissInstallBanner,

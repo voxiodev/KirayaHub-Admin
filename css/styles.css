@@ -7,11 +7,18 @@ html {
   font-family: var(--font-sans);
   scroll-behavior: auto;
   overflow-anchor: none;
+  overscroll-behavior-y: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 body,
 #root,
 #kh-main-content {
   overflow-anchor: none;
+}
+body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
 }
 h1,
 h2,
@@ -237,6 +244,91 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 .kh-app-shell[data-theme="light"] .kh-admin-overlay-panel .kh-ap-tab-active span,
 .kh-app-shell[data-theme="light"] .kh-admin-overlay-panel .kh-ap-tab-active svg {
   color: #ffffff !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel #kh-admin-panel-tabs-bar > button.kh-ap-tab-idle {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel #kh-admin-panel-tabs-bar > button.kh-ap-tab-idle:hover {
+  border-color: #2563eb !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel #kh-admin-panel-tabs-bar > button.kh-ap-tab-active {
+  border-color: #1d4ed8 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel #kh-ap-notif-form,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel #kh-ap-reminder-form {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] > .kh-ap-card,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] > div:nth-of-type(2) > .kh-ap-card,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] input#kh-ap-utr-search,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] [data-testid="ap-utr-status-tabs"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] [data-testid="ap-utr-refresh-btn"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] [data-testid="ap-utr-pending-badge"] {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] [data-testid="ap-utr-add-btn"] {
+  border: 1px solid #1d4ed8 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] input#kh-ap-utr-search:focus {
+  border-color: #2563eb !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-name,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-phone,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-phone2,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-email,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-address,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form select#kh-ap-contact-scope {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form input:focus,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form select#kh-ap-contact-scope:focus {
+  border-color: #2563eb !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel form#kh-ap-contact-form [data-testid="ap-contact-save-btn"] {
+  border: 1px solid #1d4ed8 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] input#kh-ap-ticket-search,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] select#kh-ap-ticket-filter {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] input#kh-ap-ticket-search:focus,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] select#kh-ap-ticket-filter:focus {
+  border-color: #2563eb !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] [data-testid="ap-ticket-add-btn"] {
+  border: 1px solid #1d4ed8 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [role="tablist"][aria-label="Media Verification Views"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-status-filter-bar"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-global-controls"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [aria-label="Select Month and Year"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] input#kh-ap-media-search,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-refresh-btn"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-renter-cards"] > .kh-ap-card,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-empty-renters"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] .kh-ap-subcard,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-mv-personal-close],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-history-panel"] .kh-ap-card,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] input#kh-mv-history-search,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] select#kh-mv-history-cat,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-history-refresh-btn"] {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid^="mv-renter-card-"] > div:first-child,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid^="mv-history-renter-"] > div:first-child {
+  border-bottom-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] input#kh-ap-media-search:focus,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] input#kh-mv-history-search:focus,
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] select#kh-mv-history-cat:focus {
+  border-color: #2563eb !important;
+}
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-global-send-btn"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-global-close-btn"],
+.kh-app-shell[data-theme="light"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-mv-personal-request] {
+  border: 1px solid #1d4ed8 !important;
 }
 /* Private Live Chat (End-to-End) — Draggable Floating Widget (Theme-Aware) */
 .kh-app-shell .kh-header-chat-btn {
@@ -638,13 +730,13 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
   top: 0;
   z-index: 40;
   width: 100%;
-  padding: 8px 10px 4px;
+  padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 4px calc(10px + env(safe-area-inset-left));
   background: transparent;
   pointer-events: none;
 }
 @media (min-width: 640px) {
   .kh-floating-header-wrap {
-    padding: 12px 20px 6px;
+    padding: calc(12px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 6px calc(20px + env(safe-area-inset-left));
   }
 }
 .kh-floating-topbar {
@@ -1568,19 +1660,31 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
   color: #475569 !important;
   cursor: not-allowed !important;
 }
-.kh-app-shell[data-theme="light"] .kh-reg-search-clear-btn {
+.kh-app-shell[data-theme="light"] .kh-reg-search-clear-btn,
+.kh-app-shell[data-theme="light"] .kh-ap-media-search-clear-btn,
+.kh-app-shell[data-theme="light"] .kh-ap-ticket-search-clear-btn,
+.kh-app-shell[data-theme="light"] .kh-ap-utr-search-clear-btn {
   color: #475569 !important;
   background-color: #f1f5f9 !important;
 }
-.kh-app-shell[data-theme="light"] .kh-reg-search-clear-btn:hover {
+.kh-app-shell[data-theme="light"] .kh-reg-search-clear-btn:hover,
+.kh-app-shell[data-theme="light"] .kh-ap-media-search-clear-btn:hover,
+.kh-app-shell[data-theme="light"] .kh-ap-ticket-search-clear-btn:hover,
+.kh-app-shell[data-theme="light"] .kh-ap-utr-search-clear-btn:hover {
   color: #0f172a !important;
   background-color: #e2e8f0 !important;
 }
-.kh-app-shell[data-theme="dark"] .kh-reg-search-clear-btn {
+.kh-app-shell[data-theme="dark"] .kh-reg-search-clear-btn,
+.kh-app-shell[data-theme="dark"] .kh-ap-media-search-clear-btn,
+.kh-app-shell[data-theme="dark"] .kh-ap-ticket-search-clear-btn,
+.kh-app-shell[data-theme="dark"] .kh-ap-utr-search-clear-btn {
   color: #cbd5e1 !important;
   background-color: rgba(255, 255, 255, 0.12) !important;
 }
-.kh-app-shell[data-theme="dark"] .kh-reg-search-clear-btn:hover {
+.kh-app-shell[data-theme="dark"] .kh-reg-search-clear-btn:hover,
+.kh-app-shell[data-theme="dark"] .kh-ap-media-search-clear-btn:hover,
+.kh-app-shell[data-theme="dark"] .kh-ap-ticket-search-clear-btn:hover,
+.kh-app-shell[data-theme="dark"] .kh-ap-utr-search-clear-btn:hover {
   color: #ffffff !important;
   background-color: rgba(255, 255, 255, 0.22) !important;
 }
@@ -2813,6 +2917,19 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 .kh-app-shell[data-theme="dark"] .kh-land-fd-panel .kh-lfd-tab-active * {
   color: #ffffff !important;
 }
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel #kh-admin-panel-tabs-bar > button.kh-ap-tab-idle {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel #kh-admin-panel-tabs-bar > button.kh-ap-tab-idle:hover {
+  border-color: #60a5fa !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel #kh-admin-panel-tabs-bar > button.kh-ap-tab-active {
+  border-color: #93c5fd !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel #kh-ap-notif-form,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel #kh-ap-reminder-form {
+  border-color: #3b82f6 !important;
+}
 /* Dark Mode: Private Chat Widget, Global Search Dropdown & Profile Modal, Rent Receipt Sheet */
 .kh-app-shell[data-theme="dark"] .kh-private-chat-widget,
 .kh-app-shell[data-theme="dark"] .kh-gs-dropdown,
@@ -3037,6 +3154,78 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 .kh-app-shell[data-theme="dark"] .kh-private-chat-widget .kh-chat-msg-input:focus {
   border-color: #14b8a6 !important;
   box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.2) !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] > .kh-ap-card,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] > div:nth-of-type(2) > .kh-ap-card,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] input#kh-ap-utr-search,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] [data-testid="ap-utr-status-tabs"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] [data-testid="ap-utr-refresh-btn"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] [data-testid="ap-utr-pending-badge"] {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] [data-testid="ap-utr-add-btn"] {
+  border: 1px solid #93c5fd !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-utr"] input#kh-ap-utr-search:focus {
+  border-color: #60a5fa !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-name,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-phone,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-phone2,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-email,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form input#kh-ap-contact-address,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form select#kh-ap-contact-scope {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form input:focus,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form select#kh-ap-contact-scope:focus {
+  border-color: #60a5fa !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel form#kh-ap-contact-form [data-testid="ap-contact-save-btn"] {
+  border: 1px solid #93c5fd !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] input#kh-ap-ticket-search,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] select#kh-ap-ticket-filter {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] input#kh-ap-ticket-search:focus,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] select#kh-ap-ticket-filter:focus {
+  border-color: #60a5fa !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-tickets"] [data-testid="ap-ticket-add-btn"] {
+  border: 1px solid #93c5fd !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [role="tablist"][aria-label="Media Verification Views"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-status-filter-bar"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-global-controls"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [aria-label="Select Month and Year"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] input#kh-ap-media-search,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-refresh-btn"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-renter-cards"] > .kh-ap-card,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-empty-renters"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] .kh-ap-subcard,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-mv-personal-close],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-history-panel"] .kh-ap-card,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] input#kh-mv-history-search,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] select#kh-mv-history-cat,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-history-refresh-btn"] {
+  border-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid^="mv-renter-card-"] > div:first-child,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid^="mv-history-renter-"] > div:first-child {
+  border-bottom-color: #3b82f6 !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] input#kh-ap-media-search:focus,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] input#kh-mv-history-search:focus,
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] select#kh-mv-history-cat:focus {
+  border-color: #60a5fa !important;
+}
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-global-send-btn"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-testid="mv-global-close-btn"],
+.kh-app-shell[data-theme="dark"] .kh-admin-overlay-panel [data-testid="ap-panel-media"] [data-mv-personal-request] {
+  border: 1px solid #93c5fd !important;
 }
 .kh-app-shell[data-theme="dark"] input[readonly],
 .kh-app-shell[data-theme="dark"] input:disabled,
@@ -5124,3 +5313,37 @@ body[data-page="login"] .kh-pwa-guide-step {
   border-color: #fbbf24 !important;
   box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.24) !important;
 }
+
+/* Native Standalone Mobile App Feel */
+button,
+a,
+[role="button"],
+[role="tab"],
+select {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+header,
+.kh-floating-topbar,
+.kh-mobile-bottom-nav,
+.kh-bnav-btn,
+.kh-top-nav-circle,
+.kh-profile-menu-item {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.kh-bnav-btn:active {
+  transform: scale(0.93);
+  transition: transform 0.08s ease;
+}
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+  .kh-app-shell {
+    min-height: 100dvh;
+  }
+}
+

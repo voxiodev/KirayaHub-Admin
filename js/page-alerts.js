@@ -182,8 +182,10 @@ function renderAdminControlOverlayPanel(properties, flats) {
     "",
     { users: state.users, statusFilter: "all" }
   );
-  const activeMediaCount = allMediaCardsForBadge.length;
-  const activeNotifCount = filterAndSortNotifications(ap.notifications || [], "all").length;
+  const pendingMediaPhotoCount = allMediaCardsForBadge.reduce(
+    (sum, card) => sum + (Number(card?.progress?.uploadedCount) || 0),
+    0
+  );
   const pendingUtrCount = countPendingUtrs(ap.utrPayments, state.users, flats, properties);
   const openTicketsCount = countActiveMaintenanceTickets(ap.tickets, state.users, flats, properties);
   const statusLookupByUid = new Map(
@@ -191,10 +193,10 @@ function renderAdminControlOverlayPanel(properties, flats) {
   );
   const historyMediaCount = (ap.mediaHistoryPhotos || []).filter((h) => statusLookupByUid.size === 0 || statusLookupByUid.has(String(h?.uniqueId || "").trim().toUpperCase())).length;
   const tabDefs = [
-    { id: "notifications", label: "Notifications", icon: "bell", badgeBg: "bg-orange-500", ringCls: "ring-orange-500/30", count: activeNotifCount },
-    { id: "media", label: "Media Verification", icon: "image", badgeBg: "bg-emerald-600", ringCls: "ring-emerald-600/30", count: activeMediaCount },
-    { id: "utr", label: "UTR Verification", icon: "receipt-indian-rupee", badgeBg: "bg-blue-600", ringCls: "ring-blue-600/30", count: pendingUtrCount },
-    { id: "tickets", label: "Maintenance", icon: "wrench", badgeBg: "bg-rose-600", ringCls: "ring-rose-600/30", count: openTicketsCount },
+    { id: "notifications", label: "Notifications", icon: "bell", badgeBg: "bg-orange-500", ringCls: "ring-orange-500/30", count: null },
+    { id: "media", label: "Media Verification", icon: "image", badgeBg: "bg-emerald-600", ringCls: "ring-emerald-600/30", count: pendingMediaPhotoCount > 0 ? pendingMediaPhotoCount : null },
+    { id: "utr", label: "UTR Verification", icon: "receipt-indian-rupee", badgeBg: "bg-blue-600", ringCls: "ring-blue-600/30", count: pendingUtrCount > 0 ? pendingUtrCount : null },
+    { id: "tickets", label: "Maintenance", icon: "wrench", badgeBg: "bg-rose-600", ringCls: "ring-rose-600/30", count: openTicketsCount > 0 ? openTicketsCount : null },
     { id: "contact", label: "Contact Info", icon: "phone", badgeBg: "bg-blue-900", ringCls: "ring-blue-900/30", count: null },
   ];
   let tabContent = "";
@@ -448,7 +450,12 @@ function renderAdminControlOverlayPanel(properties, flats) {
                 </button>
                 <div class="relative flex-1 min-w-[200px]">
                   ${iconHtml("search", "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400")}
-                  <input id="kh-ap-media-search" type="text" value="${esc(ap.mediaSearch || "")}" placeholder="Search Active Registered Renters by Name, Flat, or Unique ID..." data-testid="mv-search-input" class="w-full h-10 rounded-xl pl-9 pr-3 text-xs outline-none" />
+                  <input id="kh-ap-media-search" type="text" value="${esc(ap.mediaSearch || "")}" placeholder="Search Active Registered Renters by Name, Flat, or Unique ID..." data-testid="mv-search-input" class="w-full h-10 rounded-xl pl-9 pr-9 text-xs outline-none" />
+                  ${
+                    String(ap.mediaSearch || "").length > 0
+                      ? `<button type="button" id="kh-ap-media-search-clear" data-mv-search-clear="true" data-testid="mv-search-clear-btn" aria-label="Clear search" title="Clear search" class="kh-ap-media-search-clear-btn absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full inline-flex items-center justify-center text-slate-400 bg-slate-200/80 hover:text-slate-800 hover:bg-slate-300/80 transition cursor-pointer">${iconHtml("x", "h-3.5 w-3.5")}</button>`
+                      : ""
+                  }
                 </div>
                 <button type="button" data-mv-action="refresh-media" title="Refresh live verification status" aria-label="Refresh" data-testid="mv-refresh-btn" class="h-10 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 transition cursor-pointer">
                   ${iconHtml("refresh-cw", "h-3.5 w-3.5")}
@@ -755,7 +762,12 @@ function renderAdminControlOverlayPanel(properties, flats) {
           <div class="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-200/70">
             <div class="relative flex-1 min-w-[200px]">
               ${iconHtml("search", "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400")}
-              <input id="kh-ap-utr-search" type="text" value="${esc(ap.utrSearch || "")}" placeholder="Search 12-digit UTR, Renter Name, Unique ID, or Flat..." data-testid="ap-utr-search" class="w-full h-9 rounded-xl pl-9 pr-3 text-xs outline-none" />
+              <input id="kh-ap-utr-search" type="text" value="${esc(ap.utrSearch || "")}" placeholder="Search 12-digit UTR, Renter Name, Unique ID, or Flat..." data-testid="ap-utr-search" class="w-full h-9 rounded-xl pl-9 pr-9 text-xs outline-none" />
+              ${
+                String(ap.utrSearch || "").length > 0
+                  ? `<button type="button" id="kh-ap-utr-search-clear" data-utr-search-clear="true" data-testid="ap-utr-search-clear-btn" aria-label="Clear search" title="Clear search" class="kh-ap-utr-search-clear-btn absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full inline-flex items-center justify-center text-slate-400 bg-slate-200/80 hover:text-slate-800 hover:bg-slate-300/80 transition cursor-pointer">${iconHtml("x", "h-3.5 w-3.5")}</button>`
+                  : ""
+              }
             </div>
             <div class="inline-flex flex-wrap items-center gap-1 rounded-xl p-1 border ${isDark ? "bg-slate-900 border-slate-700" : "bg-slate-100 border-slate-200"}" data-testid="ap-utr-status-tabs">
               ${[
@@ -908,7 +920,12 @@ function renderAdminControlOverlayPanel(properties, flats) {
           <div class="flex flex-wrap items-center gap-2">
             <div class="relative min-w-[180px]">
               ${iconHtml("search", "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400")}
-              <input id="kh-ap-ticket-search" type="text" value="${esc(ap.ticketSearch || "")}" placeholder="Search issue, renter, flat, ID..." data-testid="ap-ticket-search" class="h-9 w-full rounded-xl pl-8 pr-3 text-xs outline-none" />
+              <input id="kh-ap-ticket-search" type="text" value="${esc(ap.ticketSearch || "")}" placeholder="Search issue, renter, flat, ID..." data-testid="ap-ticket-search" class="h-9 w-full rounded-xl pl-8 pr-9 text-xs outline-none" />
+              ${
+                String(ap.ticketSearch || "").length > 0
+                  ? `<button type="button" id="kh-ap-ticket-search-clear" data-ticket-search-clear="true" data-testid="ap-ticket-search-clear-btn" aria-label="Clear search" title="Clear search" class="kh-ap-ticket-search-clear-btn absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full inline-flex items-center justify-center text-slate-400 bg-slate-200/80 hover:text-slate-800 hover:bg-slate-300/80 transition cursor-pointer">${iconHtml("x", "h-3.5 w-3.5")}</button>`
+                  : ""
+              }
             </div>
             <select id="kh-ap-ticket-filter" data-testid="ap-ticket-filter" class="h-9 rounded-xl px-3 text-xs font-bold outline-none">
               <option value="all" ${statusFilter === "all" ? "selected" : ""}>All Statuses</option>

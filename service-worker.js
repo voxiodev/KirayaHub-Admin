@@ -5,7 +5,7 @@
  * ========================================================================== */
 "use strict";
 
-const KH_SW_CACHE = "kirayahub-pwa-v4";
+const KH_SW_CACHE = "kirayahub-pwa-v5";
 const KH_CORE_ASSETS = [
   "./",
   "./index.html",
@@ -19,6 +19,7 @@ const KH_CORE_ASSETS = [
   "./apple-touch-icon.png",
   "./pwa-192x192.png",
   "./pwa-512x512.png",
+  "./pwa-maskable-512x512.png",
   "./css/styles.css",
   "./js/config.js",
   "./js/utils.js",

@@ -27,7 +27,7 @@ function loadPwaHelpers() {
   return ctx;
 }
 
-test("manifest.json uses GitHub Pages relative paths (./) with standalone display and separate any/maskable icons", () => {
+test("manifest.json uses GitHub Pages relative paths (./) with standalone display, dark native bar color, and separate any/maskable icons", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.id, "./");
   assert.equal(manifest.name, "KirayaHub");
@@ -38,16 +38,16 @@ test("manifest.json uses GitHub Pages relative paths (./) with standalone displa
   assert.equal(manifest.prefer_related_applications, false, "prefer_related_applications must be false for Android WebAPK install");
   assert.ok(Array.isArray(manifest.display_override) && manifest.display_override.includes("standalone"));
   assert.ok(manifest.short_name && manifest.short_name.length <= 12, "short_name must be <= 12 chars");
-  assert.ok(manifest.theme_color);
-  assert.ok(manifest.background_color);
+  assert.equal(manifest.theme_color, "#070d19");
+  assert.equal(manifest.background_color, "#070d19");
   assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
 
   const icon192 = manifest.icons.find((i) => i.sizes === "192x192" && i.purpose === "any");
   const icon512 = manifest.icons.find((i) => i.sizes === "512x512" && i.purpose === "any");
   const maskable512 = manifest.icons.find((i) => i.sizes === "512x512" && i.purpose === "maskable");
-  assert.equal(icon192?.src, "./pwa-192x192.png");
-  assert.equal(icon512?.src, "./pwa-512x512.png");
-  assert.equal(maskable512?.src, "./pwa-maskable-512x512.png");
+  assert.match(String(icon192?.src || ""), /^\.\/pwa-192x192\.png(\?v=\w+)?$/);
+  assert.match(String(icon512?.src || ""), /^\.\/pwa-512x512\.png(\?v=\w+)?$/);
+  assert.match(String(maskable512?.src || ""), /^\.\/pwa-maskable-512x512\.png(\?v=\w+)?$/);
   assert.ok(
     !manifest.icons.some((i) => String(i.purpose || "").includes("any") && String(i.purpose || "").includes("maskable")),
     "any and maskable purposes must stay separate"
@@ -69,23 +69,36 @@ test("PWA PNG icons and Apple touch icon exist with exact valid PNG headers and 
   }
 });
 
-test("all 6 HTML entry pages wire relative ./ manifest, early beforeinstallprompt capture, relative icons, theme-color, and pwa-install.js", () => {
+test("all 6 HTML entry pages wire clean static ./manifest.json (no crossorigin), viewport-fit=cover, early beforeinstallprompt capture, versioned icons, and native theme-color", () => {
   const pages = ["index.html", "home.html", "flat.html", "alerts.html", "land.html", "profile.html"];
   for (const page of pages) {
     const html = fs.readFileSync(path.join(ROOT, page), "utf8");
-    assert.match(html, /<link rel="manifest" href="\.\/manifest\.json" crossorigin="use-credentials" \/>/, `${page} missing relative manifest link`);
+    assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1\.0, viewport-fit=cover" \/>/, `${page} missing viewport-fit=cover`);
+    assert.match(html, /<link rel="manifest" href="\.\/manifest\.json" \/>/, `${page} missing clean relative manifest link`);
+    assert.doesNotMatch(html, /crossorigin="use-credentials"/, `${page} must not use crossorigin=use-credentials on manifest`);
     assert.match(html, /window\.__khDeferredInstallPrompt\s*=\s*null;/, `${page} missing early head beforeinstallprompt capture`);
     assert.match(html, /addEventListener\("beforeinstallprompt"/, `${page} missing early beforeinstallprompt listener`);
-    assert.match(html, /<link rel="apple-touch-icon" href="\.\/apple-touch-icon\.png" \/>/, `${page} missing relative apple-touch-icon`);
-    assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/icon\.svg" \/>/, `${page} missing relative icon`);
-    assert.match(html, /<meta name="theme-color" content="#007BFF" \/>/, `${page} missing theme-color`);
+    assert.match(html, /<link rel="apple-touch-icon" href="\.\/apple-touch-icon\.png\?v=\w+" \/>/, `${page} missing versioned apple-touch-icon`);
+    assert.match(html, /<link rel="icon" type="image\/png" sizes="192x192" href="\.\/pwa-192x192\.png\?v=\w+" \/>/, `${page} missing versioned PNG favicon`);
+    assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/icon\.svg\?v=\w+" \/>/, `${page} missing versioned SVG icon`);
+    assert.match(html, /<meta name="theme-color" content="#070d19" \/>/, `${page} missing native theme-color`);
     assert.match(html, /<script src="\.\/js\/pwa-install\.js"><\/script>/, `${page} missing pwa-install.js`);
   }
   cp.execFileSync(process.execPath, ["--check", path.join(ROOT, "service-worker.js")]);
+  cp.execFileSync(process.execPath, ["--check", path.join(ROOT, "sw.js")]);
 });
 
-test("dynamic Blob manifest resolves GitHub Pages subpath and Android suppresses 3-step manual instruction popup", () => {
+test("pwa-install.js avoids blob manifest override so Android Chrome installs true standalone WebAPK without URL bar", () => {
   const ctx = loadPwaHelpers();
+  const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
+
+  assert.doesNotMatch(pwaSrc, /URL\.createObjectURL\(manifestBlob\)/, "must NEVER overwrite <link rel=manifest> with a blob: URL");
+  assert.doesNotMatch(pwaSrc, /manifestLink\.href\s*=\s*blobUrl/, "must NEVER assign blob URL to manifest link");
+  assert.match(pwaSrc, /syncThemeColor/, "must dynamically sync mobile status bar theme-color");
+
+  assert.equal(ctx.resolvePwaThemeColor("light"), "#ffffff");
+  assert.equal(ctx.resolvePwaThemeColor("dark"), "#070d19");
+  assert.equal(ctx.resolvePwaThemeColor(""), "#070d19");
 
   assert.equal(ctx.detectPwaPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)"), "ios");
   assert.equal(ctx.detectPwaPlatform("Mozilla/5.0 (Linux; Android 14; Pixel 8)"), "android");
@@ -119,20 +132,17 @@ test("dynamic Blob manifest resolves GitHub Pages subpath and Android suppresses
   assert.ok(iosGuide.steps.some((s) => s.includes("Share")));
   assert.ok(iosGuide.steps.some((s) => s.includes("Add to Home Screen")));
 
-  // Dynamic Blob manifest resolves GitHub Pages subpath cleanly
   const ghManifest = ctx.buildDynamicPwaManifestObject("https://voxiodev.github.io/KirayaHub/alerts.html", {
-    icon192: "data:image/png;base64,ICON192",
-    icon512: "data:image/png;base64,ICON512",
-    maskable512: "data:image/png;base64,MASK512",
+    icon192: "./pwa-192x192.png?v=5",
+    icon512: "./pwa-512x512.png?v=5",
+    maskable512: "./pwa-maskable-512x512.png?v=5",
   });
   assert.equal(ghManifest.name, "KirayaHub");
   assert.equal(ghManifest.short_name, "KirayaHub");
   assert.equal(ghManifest.start_url, "https://voxiodev.github.io/KirayaHub/");
   assert.equal(ghManifest.scope, "https://voxiodev.github.io/KirayaHub/");
   assert.equal(ghManifest.display, "standalone");
-  assert.equal(ghManifest.icons[0].src, "data:image/png;base64,ICON192");
-  assert.equal(ghManifest.icons[1].src, "data:image/png;base64,ICON512");
-  assert.equal(ghManifest.icons[2].src, "data:image/png;base64,MASK512");
+  assert.equal(ghManifest.theme_color, "#070d19");
 });
 
 test("Install App lives under Profile -> App Download (not top header or Alerts tabs) and auto-hides in standalone mode", () => {
@@ -140,11 +150,12 @@ test("Install App lives under Profile -> App Download (not top header or Alerts 
   const alertsSrc = fs.readFileSync(path.join(ROOT, "js", "page-alerts.js"), "utf8");
   const profileSrc = fs.readFileSync(path.join(ROOT, "js", "page-profile.js"), "utf8");
   const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
+  const cssSrc = fs.readFileSync(path.join(ROOT, "css", "styles.css"), "utf8");
 
   assert.doesNotMatch(layoutSrc, /data-testid="pwa-header-install-btn"/);
   assert.doesNotMatch(alertsSrc, /id:\s*"apps"|ap-panel-apps|ap-app-card-pwa|ap-install-pwa-btn/);
 
-  // Profile & Settings shows App Download directly below Delete Center with Canvas PNG logo and auto-hide
+  // Profile & Settings shows App Download directly below Delete Center with refreshed PNG logo and auto-hide
   const deleteIdx = profileSrc.indexOf('key: "deleteCenter"');
   const appDlIdx = profileSrc.indexOf('key: "appDownload"');
   assert.ok(deleteIdx > 0 && appDlIdx > deleteIdx, "App Download must appear right below Delete Center in APP & PREFERENCES");
@@ -159,12 +170,20 @@ test("Install App lives under Profile -> App Download (not top header or Alerts 
   assert.match(profileSrc, /window\.matchMedia\("\(display-mode: standalone\)"\)\.matches/);
   assert.match(profileSrc, /window\.navigator\?\.standalone === true/);
 
-  assert.match(pwaSrc, /generateKirayaHubCanvasIcon/);
-  assert.match(pwaSrc, /ctx\.fillText\("KH"/);
-  assert.match(pwaSrc, /URL\.createObjectURL\(manifestBlob\)/);
+  assert.match(pwaSrc, /staticIcons/);
   assert.match(pwaSrc, /querySelectorAll\('\[data-testid="ap-app-card-pwa"\], \[data-testid="profile-menu-item-appDownload"\]'\)/);
   assert.match(pwaSrc, /card\.style\.display = showInstallCard \? "" : "none"/);
   assert.match(pwaSrc, /addEventListener\("appinstalled"/);
+
+  // Native standalone mobile app feel rules
+  assert.match(cssSrc, /overscroll-behavior-y:\s*none/);
+  assert.match(cssSrc, /env\(safe-area-inset-top\)/);
+  assert.match(cssSrc, /-webkit-tap-highlight-color:\s*transparent/);
+  assert.match(cssSrc, /touch-action:\s*manipulation/);
+  assert.match(cssSrc, /@media\s*\(display-mode:\s*standalone\)/);
+
+  // layout-shared syncs theme-color dynamically
+  assert.match(layoutSrc, /querySelector\('meta\[name="theme-color"\]'\)/);
 
   // Deleted Tenant Android & iOS/Web app-link cards and functions stay permanently removed
   const bootstrapSrc = fs.readFileSync(path.join(ROOT, "js", "app-bootstrap.js"), "utf8");
@@ -178,9 +197,10 @@ test("Install App lives under Profile -> App Download (not top header or Alerts 
   assert.doesNotMatch(utilsSrc, /function normalizeAppLinkUrl/);
 });
 
-test("service-worker.js uses relative ./ paths, Network-First with skipWaiting & clients.claim, and auto-updates installed apps", () => {
+test("service-worker.js and sw.js use relative ./ paths, cache v5, Network-First with skipWaiting & clients.claim, and auto-updates installed apps", () => {
   const ctx = loadPwaHelpers();
   const swSrc = fs.readFileSync(path.join(ROOT, "service-worker.js"), "utf8");
+  const swAltSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
   const pwaSrc = fs.readFileSync(path.join(ROOT, "js", "pwa-install.js"), "utf8");
 
   assert.equal(ctx.hasWebsiteFingerprintChanged("", "v1"), false);
@@ -201,14 +221,17 @@ test("service-worker.js uses relative ./ paths, Network-First with skipWaiting &
 
   assert.notEqual(ctx.computeSimpleContentHash("v1-code"), ctx.computeSimpleContentHash("v2-code"));
 
-  // Relative ./ paths in service-worker.js + Network-First + skipWaiting + clients.claim
-  assert.match(swSrc, /"\.\/index\.html"/);
-  assert.doesNotMatch(swSrc, /new Request\(req\s*,/);
-  assert.match(swSrc, /fetch\(req\.url,\s*\{\s*cache:\s*"no-store",\s*credentials:\s*"same-origin"\s*\}\)/);
-  assert.match(swSrc, /self\.skipWaiting\(\)/);
-  assert.match(swSrc, /self\.clients\.claim\(\)/);
-  assert.match(swSrc, /SKIP_WAITING/);
-  assert.match(swSrc, /PURGE_PWA_CACHE/);
+  for (const [name, src] of [["service-worker.js", swSrc], ["sw.js", swAltSrc]]) {
+    assert.match(src, /kirayahub-pwa-v5/, `${name} cache version must be bumped to v5`);
+    assert.match(src, /"\.\/index\.html"/, `${name} must use relative ./ paths`);
+    assert.match(src, /"\.\/pwa-maskable-512x512\.png"/, `${name} must precache maskable icon`);
+    assert.doesNotMatch(src, /new Request\(req\s*,/);
+    assert.match(src, /fetch\(req\.url,\s*\{\s*cache:\s*"no-store",\s*credentials:\s*"same-origin"\s*\}\)/);
+    assert.match(src, /self\.skipWaiting\(\)/);
+    assert.match(src, /self\.clients\.claim\(\)/);
+    assert.match(src, /SKIP_WAITING/);
+    assert.match(src, /PURGE_PWA_CACHE/);
+  }
 
   // Client registers relative ./service-worker.js with scope ./
   assert.match(pwaSrc, /register\("\.\/service-worker\.js",\s*\{\s*scope:\s*"\.\/",\s*updateViaCache:\s*"none"\s*\}\)/);
@@ -217,5 +240,3 @@ test("service-worker.js uses relative ./ paths, Network-First with skipWaiting &
   assert.match(pwaSrc, /addEventListener\("controllerchange"/);
   assert.match(pwaSrc, /addEventListener\("visibilitychange"/);
 });
-
-

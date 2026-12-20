@@ -157,3 +157,50 @@ test("styles.css configures top-right suspended toast card and tight home header
   assert.match(css, /\.kh-home-shell\s+\.kh-floating-header-wrap\s*\{[\s\S]*?padding-bottom:\s*2px;/);
   assert.match(css, /\.kh-home-shell\s*>\s*main#kh-main-content\s*\{[\s\S]*?padding-top:\s*2px;/);
 });
+
+test("header global search dropdown stays hidden when search text is empty and opens only when text is entered", () => {
+  const layoutSrc = fs.readFileSync(path.join(__dirname, "..", "js", "layout-shared.js"), "utf8");
+  const bootSrc = fs.readFileSync(path.join(__dirname, "..", "js", "app-bootstrap.js"), "utf8");
+  const ctx = vm.createContext({
+    console,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    window: {},
+    document: {},
+    esc: (v) => String(v ?? ""),
+    iconHtml: () => "",
+    formatINR: (n) => String(n ?? 0),
+    getPrivateChatTotalUnread: () => 0,
+    getCurrentPageName: () => "home",
+    KIRAYAHUB_DESKTOP_NAV_ITEMS: [],
+    buildGlobalSearchDirectory: () => [{ key: "k1", status: "Active", renterName: "Ravi", phone: "9999999999", propertyName: "Sunrise", flatName: "101", balance: 0 }],
+    filterGlobalSearchDirectory: (entries, q) => entries.filter((e) => e.renterName.toLowerCase().includes(String(q || "").toLowerCase())),
+    state: {
+      currentPage: "home",
+      searchOpen: true,
+      searchQuery: "",
+      adminPanel: {},
+      workspace: { properties: [], flats: [], renterHistory: [], bills: [] },
+    },
+  });
+  vm.runInContext(layoutSrc, ctx);
+
+  // 1. Search opened with empty text -> dropdown slot must stay empty
+  const emptyHeaderHtml = ctx.renderTopHeader({ profit: 0, loss: 0 });
+  assert.match(emptyHeaderHtml, /id="kh-global-search-dropdown-slot"><\/div>/);
+  assert.equal(ctx.renderGlobalSearchDropdownHtml(), "");
+
+  // 2. Typing text into searchQuery -> dropdown renders results
+  ctx.state.searchQuery = "Ravi";
+  const filledHeaderHtml = ctx.renderTopHeader({ profit: 0, loss: 0 });
+  assert.match(filledHeaderHtml, /id="kh-global-search-dropdown"/);
+  assert.match(filledHeaderHtml, /Search Results \(1\)/);
+
+  // 3. Typing handler in app-bootstrap also clears dropdown slot when query becomes blank
+  assert.match(bootSrc, /dropSlot\.innerHTML = String\(state\.searchQuery \|\| ""\)\.trim\(\) \? renderGlobalSearchDropdownHtml\(\) : ""/);
+});
+

@@ -269,6 +269,34 @@ function resolveActiveNavKeyForPage() {
   return "home";
 }
 
+function getAdminAlertsBadgeCount() {
+  const ap = state.adminPanel || {};
+  const flats = state.workspace?.flats || [];
+  const properties = state.workspace?.properties || [];
+  const mediaMonthKey = ap.mediaMonthKey || (typeof getISTMonthKey === "function" ? getISTMonthKey() : "");
+  const mediaPendingCount =
+    typeof buildActiveRenterVerificationCards === "function"
+      ? buildActiveRenterVerificationCards(
+          flats,
+          properties,
+          ap.mediaRenterDocs || [],
+          (ap.mediaGlobalByMonth || {})[mediaMonthKey] || null,
+          mediaMonthKey,
+          "",
+          { users: state.users, statusFilter: "all" }
+        ).reduce((sum, card) => sum + (Number(card?.progress?.uploadedCount) || 0), 0)
+      : 0;
+  const pendingUtrCount =
+    typeof countPendingUtrs === "function"
+      ? countPendingUtrs(ap.utrPayments, state.users, flats, properties)
+      : 0;
+  const openTicketsCount =
+    typeof countActiveMaintenanceTickets === "function"
+      ? countActiveMaintenanceTickets(ap.tickets, state.users, flats, properties)
+      : 0;
+  return mediaPendingCount + pendingUtrCount + openTicketsCount;
+}
+
 function renderNavBadgeHtml(itemKey, unreadMsgs, unreadNotifs) {
   if (itemKey === "chat") {
     return `<span data-chat-badge-slot>${unreadMsgs > 0 ? `<span class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 border border-white text-[9px] font-bold text-white flex items-center justify-center shadow">${unreadMsgs > 99 ? "99+" : unreadMsgs}</span>` : ""}</span>`;
@@ -281,7 +309,7 @@ function renderNavBadgeHtml(itemKey, unreadMsgs, unreadNotifs) {
 
 function renderTopHeader(pnl) {
   const unreadMsgs = typeof getPrivateChatTotalUnread === "function" ? getPrivateChatTotalUnread() : 0;
-  const unreadNotifs = (state.adminPanel?.notifications || []).filter((n) => n && n.active !== false && (typeof n.unread === "boolean" ? n.unread : !n.read)).length;
+  const unreadNotifs = getAdminAlertsBadgeCount();
   const isFlatFullScreen = state.currentPage === "flat" && Boolean(state.selectedFlatId);
   const activeNav = resolveActiveNavKeyForPage();
   return `
@@ -306,7 +334,7 @@ function renderTopHeader(pnl) {
                       ${iconHtml("x", "h-4 w-4")}
                     </button>
                   </div>
-                  <div id="kh-global-search-dropdown-slot">${state.searchOpen ? renderGlobalSearchDropdownHtml() : ""}</div>
+                  <div id="kh-global-search-dropdown-slot">${state.searchOpen && String(state.searchQuery || "").trim() ? renderGlobalSearchDropdownHtml() : ""}</div>
                 </div>`
               : `<button type="button" data-action="open-search" aria-label="Search properties, flats, or renters" title="Search properties, flats, or renters" data-testid="header-search-btn" class="kh-topbar-search-box h-9 w-9 md:w-full md:max-w-[260px] lg:max-w-[320px] md:px-3.5 rounded-xl text-white flex items-center justify-center md:justify-start gap-2.5 backdrop-blur-md cursor-pointer shrink-0">
                   ${iconHtml("search", "h-4 w-4 text-sky-400 shrink-0")}
@@ -340,7 +368,7 @@ function renderTopHeader(pnl) {
 
 function renderMobileBottomNav() {
   const unreadMsgs = typeof getPrivateChatTotalUnread === "function" ? getPrivateChatTotalUnread() : 0;
-  const unreadNotifs = (state.adminPanel?.notifications || []).filter((n) => n && n.active !== false && (typeof n.unread === "boolean" ? n.unread : !n.read)).length;
+  const unreadNotifs = getAdminAlertsBadgeCount();
   const activeNav = resolveActiveNavKeyForPage();
   return `
     <nav aria-label="Mobile Navigation" data-testid="mobile-bottom-nav" class="kh-mobile-bottom-nav">
@@ -378,9 +406,10 @@ function getGlobalSearchDirectoryItems() {
 }
 
 function renderGlobalSearchDropdownHtml() {
+  const qTrim = String(state.searchQuery || "").trim();
+  if (!qTrim) return "";
   const allEntries = getGlobalSearchDirectoryItems();
-  const filtered = filterGlobalSearchDirectory(allEntries, state.searchQuery);
-  const qTrim = state.searchQuery.trim();
+  const filtered = filterGlobalSearchDirectory(allEntries, qTrim);
   return `
     <div id="kh-global-search-dropdown" data-testid="global-search-dropdown" class="kh-gs-dropdown absolute left-0 right-0 top-[calc(100%+10px)] z-50 rounded-2xl overflow-hidden">
       <div class="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-200 bg-slate-50 text-xs">
@@ -3832,6 +3861,13 @@ function renderApp() {
     root.style.minHeight = "";
   }
 
+  if (typeof document !== "undefined") {
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    const targetThemeColor = resolvedTheme === "light" ? "#ffffff" : "#070d19";
+    if (themeColorMeta && themeColorMeta.getAttribute("content") !== targetThemeColor) {
+      themeColorMeta.setAttribute("content", targetThemeColor);
+    }
+  }
   root.innerHTML = `
     <div class="kh-app-shell relative min-h-screen w-full ${isHomePage ? "kh-home-shell" : ""} ${inlineViewMode ? "kh-inline-view-shell" : ""} ${isFlatFullScreen ? "kh-flat-shell" : ""} overflow-x-clip ${resolvedTheme === "light" ? "theme-light bg-white text-slate-900" : "theme-dark bg-slate-950 text-white"}" data-theme="${resolvedTheme}" data-theme-preference="${state.activeTheme}"${isHardLocked ? ' data-hard-locked="true"' : ""}>
       ${isHomePage ? renderHomeBackgroundLayer() : ""}

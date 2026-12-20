@@ -1091,7 +1091,7 @@ function renderInlineProfileSection() {
         window.khPwaInstall &&
         typeof window.khPwaInstall.getAppIconDataUrl === "function" &&
         window.khPwaInstall.getAppIconDataUrl()) ||
-      "./pwa-192x192.png";
+      "./pwa-192x192.png?v=5";
     subBody = `
       <div class="space-y-5" data-testid="profile-app-download-panel">
         ${
@@ -1101,7 +1101,7 @@ function renderInlineProfileSection() {
                 isLight ? "bg-slate-50 border-slate-200" : "bg-slate-950/70 border-white/12"
               }" data-testid="ap-app-card-pwa">
                 <div class="flex items-center gap-3.5 min-w-0">
-                  <img src="${esc(pwaLogoSrc)}" data-kh-pwa-logo="true" alt="KirayaHub App Icon" width="48" height="48" class="h-12 w-12 rounded-2xl shrink-0 shadow-sm" />
+                  <img src="${esc(pwaLogoSrc)}" data-kh-pwa-logo="true" alt="KirayaHub App Icon" width="52" height="52" class="h-13 w-13 rounded-2xl shrink-0 shadow-md ring-1 ${isLight ? "ring-slate-900/10" : "ring-white/15"}" />
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                       <h3 class="text-sm font-extrabold ${isLight ? "text-slate-900" : "text-white"}">KirayaHub Admin Web App</h3>
@@ -1116,7 +1116,8 @@ function renderInlineProfileSection() {
                           : "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
                       }">Auto-Updates with Site</span>
                     </div>
-                    <p class="mt-1 text-xs leading-relaxed ${isLight ? "text-slate-600" : "text-slate-300"}">Install KirayaHub directly on your phone or computer — whenever you update the website, installed apps sync and update automatically.</p>
+                    <p class="mt-1 text-xs leading-relaxed ${isLight ? "text-slate-600" : "text-slate-300"}">Install KirayaHub as a full-screen app on your phone or computer — no browser address bar, and updates sync automatically.</p>
+                    <p class="mt-1 text-[11px] leading-relaxed ${isLight ? "text-slate-500" : "text-slate-400"}">Already added an older shortcut? Remove it from your home screen and install once again to get the new icon and full-screen mode.</p>
                   </div>
                 </div>
                 <button type="button" data-pwa-action="install" data-testid="ap-install-pwa-btn" class="shrink-0 h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-600/25 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition cursor-pointer">

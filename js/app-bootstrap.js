@@ -1609,6 +1609,30 @@ document.addEventListener("click", async (e) => {
       if (nextSearchEl) focusElementWithoutScroll(nextSearchEl);
       return;
     }
+    const mvSearchClear = target.closest("[data-mv-search-clear]");
+    if (mvSearchClear) {
+      state.adminPanel.mediaSearch = "";
+      renderApp();
+      const nextSearchEl = document.getElementById("kh-ap-media-search");
+      if (nextSearchEl) focusElementWithoutScroll(nextSearchEl);
+      return;
+    }
+    const ticketSearchClear = target.closest("[data-ticket-search-clear]");
+    if (ticketSearchClear) {
+      state.adminPanel.ticketSearch = "";
+      renderApp();
+      const nextSearchEl = document.getElementById("kh-ap-ticket-search");
+      if (nextSearchEl) focusElementWithoutScroll(nextSearchEl);
+      return;
+    }
+    const utrSearchClear = target.closest("[data-utr-search-clear]");
+    if (utrSearchClear) {
+      state.adminPanel.utrSearch = "";
+      renderApp();
+      const nextSearchEl = document.getElementById("kh-ap-utr-search");
+      if (nextSearchEl) focusElementWithoutScroll(nextSearchEl);
+      return;
+    }
     const rhExp = target.closest("[data-rh-expand]");
     if (rhExp) { const id = rhExp.getAttribute("data-rh-expand"); state.rhExpandedId = state.rhExpandedId === id ? null : id; renderApp(); return; }
     const rhView = target.closest("[data-rh-view]");
@@ -2862,7 +2886,7 @@ document.addEventListener("input", (e) => {
   if (el.id === "kh-header-search-input") {
     state.searchQuery = el.value; state.searchOpen = true;
     const dropSlot = document.getElementById("kh-global-search-dropdown-slot");
-    if (dropSlot) dropSlot.innerHTML = renderGlobalSearchDropdownHtml();
+    if (dropSlot) dropSlot.innerHTML = String(state.searchQuery || "").trim() ? renderGlobalSearchDropdownHtml() : "";
     if (state.currentPage === "home" && typeof renderPropertyAndFlatView === "function") {
       const main = document.getElementById("kh-main-content");
       if (main) main.innerHTML = renderPropertyAndFlatView();
