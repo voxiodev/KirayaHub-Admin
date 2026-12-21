@@ -1451,21 +1451,31 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
 .kh-app-shell[data-theme="light"] .kh-profile-banner * {
   color: #ffffff !important;
 }
-.kh-profile-userbar,
+.kh-profile-userbar {
+  background-color: #0f172a;
+  color: #f8fafc;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.kh-profile-userbar-name {
+  color: #f8fafc;
+}
+.kh-profile-userbar-meta {
+  color: #94a3b8;
+}
+.kh-profile-userbar-verified {
+  color: #34d399;
+}
 .kh-app-shell[data-theme="light"] .kh-profile-userbar {
   background-color: #ffffff !important;
   color: #0f172a !important;
   border-top: 1px solid rgba(15, 23, 42, 0.08) !important;
 }
-.kh-profile-userbar-name,
 .kh-app-shell[data-theme="light"] .kh-profile-userbar-name {
   color: #0f172a !important;
 }
-.kh-profile-userbar-meta,
 .kh-app-shell[data-theme="light"] .kh-profile-userbar-meta {
   color: #475569 !important;
 }
-.kh-profile-userbar-verified,
 .kh-app-shell[data-theme="light"] .kh-profile-userbar-verified {
   color: #059669 !important;
 }
