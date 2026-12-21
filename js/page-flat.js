@@ -2517,19 +2517,22 @@ function renderTabRenterHistory(property, flat) {
                   </div>
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     ${[
-                      { label: "1. Renter Profile Photo", url: viewing.renterPhotoUrl },
-                      { label: "2. Aadhaar Front", url: viewing.aadhaarFrontUrl },
-                      { label: "3. Aadhaar Back", url: viewing.aadhaarBackUrl },
+                      { key: "renterPhoto", label: "1. Renter Profile Photo", url: viewing.renterPhotoUrl },
+                      { key: "aadhaarFront", label: "2. Aadhaar Front", url: viewing.aadhaarFrontUrl },
+                      { key: "aadhaarBack", label: "3. Aadhaar Back", url: viewing.aadhaarBackUrl },
                     ]
                       .map((doc) => {
                         const imgUrl = doc.url ? (resolveRenterAvatarUrl(doc.url) || doc.url) : "";
+                        const isRenterPhoto = doc.key === "renterPhoto";
+                        const frameSizeCls = isRenterPhoto ? "w-32 h-32 mx-auto rounded-full" : "w-full h-32 rounded-xl";
+                        const imgCls = isRenterPhoto ? "w-full h-full object-cover object-top" : "w-full h-full object-cover";
                         return `
-                          <div class="rounded-2xl border border-white/15 bg-white/5 p-3 space-y-2">
+                          <div class="rounded-2xl border border-white/15 bg-white/5 p-3 space-y-2 ${isRenterPhoto ? "flex flex-col" : ""}">
                             <div class="text-xs font-bold text-slate-200">${doc.label}</div>
                             ${
                               imgUrl
-                                ? `<button type="button" data-zoom-url="${esc(imgUrl)}" data-zoom-title="${esc(doc.label)}" class="relative w-full h-32 rounded-xl overflow-hidden border border-white/20 group cursor-pointer"><img src="${esc(imgUrl)}" alt="${doc.label}" class="w-full h-full object-cover" /><span class="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">${iconHtml("zoom-in", "h-5 w-5 text-white")}</span></button>`
-                                : `<div class="h-32 rounded-xl border border-dashed border-white/20 bg-slate-950/50 flex items-center justify-center text-xs text-slate-400">Not Uploaded Yet</div>`
+                                ? `<button type="button" data-zoom-url="${esc(imgUrl)}" data-zoom-title="${esc(doc.label)}" class="relative ${frameSizeCls} overflow-hidden border border-white/20 group cursor-pointer block"><img src="${esc(imgUrl)}" alt="${doc.label}" class="${imgCls}" /><span class="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">${iconHtml("zoom-in", "h-5 w-5 text-white")}</span></button>`
+                                : `<div class="${frameSizeCls} border border-dashed border-white/20 bg-slate-950/50 flex items-center justify-center text-xs text-slate-400 text-center px-2">Not Uploaded Yet</div>`
                             }
                           </div>`;
                       })
@@ -2648,13 +2651,16 @@ function renderTabRenterHistory(property, flat) {
                         .map((doc) => {
                           const imgUrl = doc.url ? (resolveRenterAvatarUrl(doc.url) || doc.url) : "";
                           const isUploading = state.rhDocUploadingSlot === doc.key;
+                          const isRenterPhoto = doc.key === "renterPhoto";
+                          const frameSizeCls = isRenterPhoto ? "w-28 h-28 mx-auto rounded-full" : "w-full h-28 rounded-lg";
+                          const imgCls = isRenterPhoto ? "w-full h-full object-cover object-top" : "w-full h-full object-cover";
                           return `
-                            <div class="rounded-xl border border-white/15 bg-slate-950/60 p-3 space-y-2.5" data-testid="rh-edit-doc-card-${doc.key}">
+                            <div class="rounded-xl border border-white/15 bg-slate-950/60 p-3 space-y-2.5 ${isRenterPhoto ? "flex flex-col" : ""}" data-testid="rh-edit-doc-card-${doc.key}">
                               <div class="text-xs font-bold text-white truncate">${doc.label}</div>
                               ${
                                 imgUrl
-                                  ? `<button type="button" data-zoom-url="${esc(imgUrl)}" data-zoom-title="${esc(doc.label)}" class="relative w-full h-28 rounded-lg overflow-hidden border border-white/20 group cursor-pointer"><img src="${esc(imgUrl)}" alt="${esc(doc.label)}" class="w-full h-full object-cover" /><span class="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">${iconHtml("zoom-in", "h-5 w-5 text-white")}</span></button>`
-                                  : `<div class="h-28 rounded-lg border border-dashed border-white/20 bg-slate-900/60 flex items-center justify-center text-[11px] text-slate-400">${isUploading ? "Uploading..." : "No Photo"}</div>`
+                                  ? `<button type="button" data-zoom-url="${esc(imgUrl)}" data-zoom-title="${esc(doc.label)}" class="relative ${frameSizeCls} overflow-hidden border border-white/20 group cursor-pointer block"><img src="${esc(imgUrl)}" alt="${esc(doc.label)}" class="${imgCls}" /><span class="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">${iconHtml("zoom-in", "h-5 w-5 text-white")}</span></button>`
+                                  : `<div class="${frameSizeCls} border border-dashed border-white/20 bg-slate-900/60 flex items-center justify-center text-[11px] text-slate-400 text-center px-2">${isUploading ? "Uploading..." : "No Photo"}</div>`
                               }
                               <div class="flex flex-wrap items-center gap-1.5">
                                 <label class="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 cursor-pointer transition">
