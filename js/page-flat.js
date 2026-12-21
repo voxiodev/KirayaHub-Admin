@@ -1867,15 +1867,18 @@ function renderTabProfile(property, flat) {
             ${docs
               .map((card) => {
                 const displayImgUrl = card.url ? (resolveRenterAvatarUrl(card.url) || card.url) : "";
+                const isRenterPhoto = card.key === "renterPhoto";
+                const thumbSizeCls = isRenterPhoto ? "h-20 w-20 rounded-full" : "h-16 w-20 rounded-lg";
+                const imgCropCls = isRenterPhoto ? "h-full w-full object-cover object-top" : "h-full w-full object-cover";
                 return `
                   <div class="rounded-xl border border-white/15 bg-white/5 p-3 flex flex-wrap xl:flex-nowrap items-center gap-3" data-testid="doc-card-${esc(card.key)}">
                     ${
                       displayImgUrl
-                        ? `<button type="button" data-zoom-url="${esc(displayImgUrl)}" data-zoom-title="${esc(card.label)}" ${lockedAttr} class="relative h-16 w-20 shrink-0 rounded-lg overflow-hidden border border-white/30 group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" title="Click Photo to Zoom">
-                            <img src="${esc(displayImgUrl)}" alt="${esc(card.label)}" class="h-full w-full object-cover" />
+                        ? `<button type="button" data-zoom-url="${esc(displayImgUrl)}" data-zoom-title="${esc(card.label)}" ${lockedAttr} class="relative ${thumbSizeCls} shrink-0 overflow-hidden border border-white/30 group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" title="Click Photo to Zoom">
+                            <img src="${esc(displayImgUrl)}" alt="${esc(card.label)}" class="${imgCropCls}" />
                             <span class="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">${iconHtml("zoom-in", "h-4 w-4 text-white")}</span>
                           </button>`
-                        : `<div class="h-16 w-20 shrink-0 rounded-lg border border-dashed border-white/25 bg-slate-900/60 flex items-center justify-center text-[10px] text-slate-400 text-center px-1">No Photo</div>`
+                        : `<div class="${thumbSizeCls} shrink-0 border border-dashed border-white/25 bg-slate-900/60 flex items-center justify-center text-[10px] text-slate-400 text-center px-1">No Photo</div>`
                     }
                     <div class="flex-1 min-w-0 flex flex-col gap-2">
                       <div class="flex flex-wrap items-center justify-between gap-2">
