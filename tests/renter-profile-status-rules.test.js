@@ -367,3 +367,34 @@ test("renderTabProfile keeps Cards 2-5 enabled when flat is Active", () => {
   }
 });
 
+test("renderTabProfile top 3 cards always use 3-column left/middle/right desktop grid and stack cleanly on mobile", () => {
+  const ctx = loadFlatRenderContext();
+  const property = { id: "prop_1", name: "Sunrise Residency" };
+  const activeFlat = {
+    id: "flat_act",
+    propertyId: "prop_1",
+    flatName: "Flat 101",
+    renterName: "Amit Sharma",
+    renterStatus: "Active",
+    rentAmount: 15000,
+    bhkDetails: { flatLocation: "Ground Floor", rooms: 2, halls: 1, kitchens: 1, bathrooms: 1, balconies: 1, acs: 1, fans: 3 },
+    checklist: { ceilingFans: 3, ledBulbs: 4, doorKeys: 2, geysers: 1, sealStatus: "Intact", paintStatus: "Good", remarks: "" },
+  };
+  vm.runInContext(
+    `state.workspace = ${JSON.stringify({ properties: [property], flats: [activeFlat], bills: [], renterHistory: [], expenses: [], messages: [] })};
+     state.profileShiftModalOpen = false;
+     state.driveMonitorScanning = false;
+     state.profileDraft = null;`,
+    ctx
+  );
+
+  const html = vm.runInContext(
+    `renderTabProfile(${JSON.stringify(property)}, ${JSON.stringify(activeFlat)})`,
+    ctx
+  );
+
+  assert.match(html, /class="kh-profile-cards-top-grid grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch" data-testid="profile-top-cards-grid"/);
+  const cssSrc = fs.readFileSync(path.join(__dirname, "..", "css", "styles.css"), "utf8");
+  assert.match(cssSrc, /\.kh-flat-fullscreen-page \.kh-profile-cards-top-grid\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*!important;/);
+  assert.match(cssSrc, /@media\s*\(min-width:\s*768px\)\s*\{[\s\S]*\.kh-flat-fullscreen-page \.kh-profile-cards-top-grid\s*\{[\s\S]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)\s*!important;/);
+});

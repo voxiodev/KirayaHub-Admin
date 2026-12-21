@@ -1747,8 +1747,8 @@ function renderTabProfile(property, flat) {
   const uploadedCount = [p.renterPhotoUrl, p.aadhaarFrontUrl, p.aadhaarBackUrl].filter(Boolean).length;
   return `
     <div class="space-y-5" data-testid="tab-profile">
-      <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <div class="rounded-2xl border border-sky-400/40 bg-slate-950/65 backdrop-blur-xl p-5 space-y-3">
+      <div class="kh-profile-cards-top-grid grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch" data-testid="profile-top-cards-grid">
+        <div class="min-w-0 rounded-2xl border border-sky-400/40 bg-slate-950/65 backdrop-blur-xl p-3.5 lg:p-4 xl:p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5 sm:gap-2 min-w-0">${iconHtml("user-check", "h-4 w-4 shrink-0")}<span>1. Renter Profile Details</span></h3>
             <div class="inline-flex items-center gap-1.5 shrink-0 ml-auto" title="Unique ID (Lifetime Locked — Read-Only): ${UNIQUE_ID_HELPER_NOTE}">
@@ -1772,7 +1772,7 @@ function renderTabProfile(property, flat) {
               <label class="block text-[11px] text-slate-300 mb-1">Aadhaar Card Number (12 Digits: XXXX-XXXX-XXXX)</label>
               <input type="text" inputmode="numeric" maxlength="14" autocomplete="off" data-prof-field="aadhaarNumber" data-testid="profile-aadhaar-input" value="${esc(isVacantProfile ? "" : formatAadhaarNumber(p.aadhaarNumber))}" placeholder="XXXX-XXXX-XXXX" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-3 font-mono text-white outline-none focus:border-[#007BFF] ${lockedFieldCls}" />
             </div>
-            <div class="grid grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-2.5">
               <div>
                 <label class="block text-[11px] text-slate-300 mb-1">Mobile Number (+91)</label>
                 <input type="tel" inputmode="numeric" maxlength="18" autocomplete="tel" data-kh-phone-input="true" data-prof-field="mobileNumber" data-testid="profile-mobile-input" value="${esc(isVacantProfile ? "" : formatIndianPhoneDisplay(p.mobileNumber))}" placeholder="+91 9876543210" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-3 font-mono text-xs text-white outline-none focus:border-[#007BFF] ${lockedFieldCls}" />
@@ -1810,7 +1810,7 @@ function renderTabProfile(property, flat) {
               </div>
               ${!isVacantProfile && p.familyMembers.length > 0 ? `<p class="mt-1 text-[11px] text-sky-300">${p.familyMembers.length} member profile(s) recorded</p>` : ""}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-1 xl:grid-cols-3 gap-2">
               <div>
                 <label class="block text-[11px] text-slate-300 mb-1">Renter Status</label>
                 <select data-prof-field="renterStatus" data-testid="profile-renter-status-select" aria-label="Renter Status" ${profileAccess.statusLocked ? 'disabled aria-disabled="true"' : ""} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2 text-xs text-white ${profileAccess.statusLocked ? "opacity-75 cursor-not-allowed" : "cursor-pointer"}">
@@ -1843,15 +1843,15 @@ function renderTabProfile(property, flat) {
             }
           </div>
         </div>
-        <div data-testid="profile-docs-card" data-vacant-locked="${isVacantProfile ? "true" : "false"}" class="rounded-2xl border border-amber-400/40 bg-slate-950/65 backdrop-blur-xl p-5 space-y-3.5 ${isVacantProfile ? "opacity-65" : ""}">
-          <div class="flex items-center justify-between gap-2">
+        <div data-testid="profile-docs-card" data-vacant-locked="${isVacantProfile ? "true" : "false"}" class="min-w-0 rounded-2xl border border-amber-400/40 bg-slate-950/65 backdrop-blur-xl p-3.5 lg:p-4 xl:p-5 space-y-3.5 ${isVacantProfile ? "opacity-65" : ""}">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">${iconHtml("shield-check", "h-4 w-4")}<span>2. Renter &amp; Aadhaar Documents</span></h3>
             <button type="button" data-action="sync-drive-now" ${state.driveMonitorScanning || isVacantProfile ? 'disabled aria-disabled="true"' : ""} data-testid="profile-sync-drive-btn" class="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 disabled:cursor-not-allowed px-2.5 py-1 text-[11px] font-bold text-amber-200 transition cursor-pointer">
               ${iconHtml("refresh-cw", `h-3 w-3 ${state.driveMonitorScanning ? "animate-spin" : ""}`)}
               <span>${state.driveMonitorScanning ? "Syncing..." : "Sync Docs"}</span>
             </button>
           </div>
-          <div data-testid="aadhaar-status-indicator" class="rounded-xl border px-3.5 py-2.5 flex items-center justify-between text-xs ${
+          <div data-testid="aadhaar-status-indicator" class="rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-1.5 text-xs ${
             aadhaarCheck.status === "INCOMPLETE"
               ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
               : aadhaarCheck.status === "NEW RENTER"
@@ -1868,7 +1868,7 @@ function renderTabProfile(property, flat) {
               .map((card) => {
                 const displayImgUrl = card.url ? (resolveRenterAvatarUrl(card.url) || card.url) : "";
                 return `
-                  <div class="rounded-xl border border-white/15 bg-white/5 p-3 flex items-center gap-3" data-testid="doc-card-${esc(card.key)}">
+                  <div class="rounded-xl border border-white/15 bg-white/5 p-3 flex flex-wrap xl:flex-nowrap items-center gap-3" data-testid="doc-card-${esc(card.key)}">
                     ${
                       displayImgUrl
                         ? `<button type="button" data-zoom-url="${esc(displayImgUrl)}" data-zoom-title="${esc(card.label)}" ${lockedAttr} class="relative h-16 w-20 shrink-0 rounded-lg overflow-hidden border border-white/30 group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" title="Click Photo to Zoom">
@@ -1878,7 +1878,7 @@ function renderTabProfile(property, flat) {
                         : `<div class="h-16 w-20 shrink-0 rounded-lg border border-dashed border-white/25 bg-slate-900/60 flex items-center justify-center text-[10px] text-slate-400 text-center px-1">No Photo</div>`
                     }
                     <div class="flex-1 min-w-0 flex flex-col gap-2">
-                      <div class="flex items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
                         <div class="min-w-0">
                           <div class="text-xs font-bold text-white truncate">${esc(card.label)}</div>
                           <p class="text-[11px] text-slate-400 mt-0.5">${displayImgUrl ? "Click Photo to Zoom" : "Upload Photo"}</p>
@@ -1925,9 +1925,9 @@ function renderTabProfile(property, flat) {
             <p class="text-[11px] leading-relaxed text-slate-400">Uploaded renter photos and Aadhaar scans are stored securely and automatically synced across your workspace.</p>
           </div>
         </div>
-        <div data-testid="profile-utility-card" data-vacant-locked="${isVacantProfile ? "true" : "false"}" class="rounded-2xl border border-emerald-400/40 bg-slate-950/65 backdrop-blur-xl p-5 space-y-2.5 ${isVacantProfile ? "opacity-65" : ""}">
-          <h3 class="text-sm font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-2 mb-1">${iconHtml("check-circle-2", "h-4 w-4")}<span>3. Rent &amp; Utility Details</span></h3>
-          <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <div data-testid="profile-utility-card" data-vacant-locked="${isVacantProfile ? "true" : "false"}" class="min-w-0 rounded-2xl border border-emerald-400/40 bg-slate-950/65 backdrop-blur-xl p-3.5 lg:p-4 xl:p-5 space-y-2.5 ${isVacantProfile ? "opacity-65" : ""}">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-2 mb-1">${iconHtml("check-circle-2", "h-4 w-4 shrink-0")}<span>3. Rent &amp; Utility Details</span></h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-2.5 text-xs">
             <div><label class="block text-[11px] text-slate-300 mb-1">Rent Amount (₹)</label><input type="number" placeholder="" data-prof-field="rentAmount" value="${p.rentAmount === "" ? "" : p.rentAmount}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
             <div><label class="block text-[11px] text-slate-300 mb-1">Flat Name/Number</label><input type="text" data-prof-field="flatName" value="${esc(p.flatName)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 text-white ${lockedFieldCls}" /></div>
             <div><label class="block text-[11px] text-slate-300 mb-1">PNG Number</label><input type="text" data-prof-field="pngNumber" value="${esc(p.pngNumber)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
@@ -1938,10 +1938,10 @@ function renderTabProfile(property, flat) {
             <div><label class="block text-[11px] text-slate-300 mb-1">Water Fixed Rate (₹/Unit)</label><input type="number" placeholder="" data-prof-field="waterFixedRate" value="${p.waterFixedRate === "" ? "" : p.waterFixedRate}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
             <div><label class="block text-[11px] text-slate-300 mb-1">Electricity Meter Number</label><input type="text" data-prof-field="electricityMeterNumber" value="${esc(p.electricityMeterNumber)}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
             <div><label class="block text-[11px] text-slate-300 mb-1">Electricity Fixed Rate (₹)</label><input type="number" step="0.5" placeholder="" data-prof-field="electricityFixedRate" value="${p.electricityFixedRate === "" ? "" : p.electricityFixedRate}" ${lockedAttr} class="w-full h-9 rounded-lg border border-white/20 bg-slate-900/80 px-2.5 font-mono text-white ${lockedFieldCls}" /></div>
-            <div class="col-span-2"><label class="block text-[11px] text-slate-300 mb-1">Property Location Address</label><input type="text" readonly tabindex="-1" aria-readonly="true" autocomplete="off" data-prof-field="propAddress" data-testid="profile-prop-address-input" value="${esc(p.propAddress)}" title="Property Location Address — read-only" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 text-white outline-none cursor-not-allowed select-none" /></div>
+            <div class="sm:col-span-2 md:col-span-1 lg:col-span-2"><label class="block text-[11px] text-slate-300 mb-1">Property Location Address</label><input type="text" readonly tabindex="-1" aria-readonly="true" autocomplete="off" data-prof-field="propAddress" data-testid="profile-prop-address-input" value="${esc(p.propAddress)}" title="Property Location Address — read-only" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 text-white outline-none cursor-not-allowed select-none" /></div>
             <div><label class="block text-[11px] text-slate-300 mb-1">Property UPI ID / VPA</label><input type="text" readonly tabindex="-1" autocomplete="off" data-prof-field="propUpiId" data-testid="profile-prop-upi-id-input" value="${esc(p.propUpiId)}" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 font-mono text-amber-200 outline-none cursor-not-allowed select-none" /></div>
             <div><label class="block text-[11px] text-slate-300 mb-1">Property UPI Display Name</label><input type="text" readonly tabindex="-1" autocomplete="off" data-prof-field="propUpiName" data-testid="profile-prop-upi-name-input" value="${esc(normalizePropertyUpiDisplayName(p.propUpiName))}" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 text-white outline-none cursor-not-allowed select-none" /></div>
-            <div class="col-span-2"><label class="block text-[11px] text-slate-300 mb-1">Owner Contact Phone (+91)</label><input type="tel" readonly tabindex="-1" autocomplete="off" data-prof-field="propPhone" data-testid="profile-owner-phone-input" value="${esc(formatIndianPhoneDisplay(p.propPhone))}" placeholder="+91 9876543210" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 font-mono text-white outline-none cursor-not-allowed select-none" /></div>
+            <div class="sm:col-span-2 md:col-span-1 lg:col-span-2"><label class="block text-[11px] text-slate-300 mb-1">Owner Contact Phone (+91)</label><input type="tel" readonly tabindex="-1" autocomplete="off" data-prof-field="propPhone" data-testid="profile-owner-phone-input" value="${esc(formatIndianPhoneDisplay(p.propPhone))}" placeholder="+91 9876543210" class="w-full h-9 rounded-lg border border-white/15 bg-slate-900/50 px-2.5 font-mono text-white outline-none cursor-not-allowed select-none" /></div>
           </div>
           <button type="button" data-action="save-utility-rates" data-testid="save-utility-rates-btn" ${lockedAttr} class="mt-2 w-full h-10 rounded-xl bg-[#007BFF] hover:bg-blue-500 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition">${iconHtml("save", "h-4 w-4")}<span>Save Utility &amp; Rates</span></button>
         </div>

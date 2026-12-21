@@ -2141,6 +2141,19 @@ COMPREHENSIVE WHITE MODE (LIGHT THEME) — Dynamic Contrast & Surface System
   min-height: 100vh;
   width: 100%;
 }
+.kh-flat-fullscreen-page .kh-profile-cards-top-grid {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  align-items: stretch;
+}
+.kh-flat-fullscreen-page .kh-profile-cards-top-grid > div {
+  min-width: 0;
+}
+@media (min-width: 768px) {
+  .kh-flat-fullscreen-page .kh-profile-cards-top-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
 .kh-app-shell[data-theme="light"] .kh-flat-fullscreen-page {
   background-color: #ffffff !important;
   color: #0f172a !important;
