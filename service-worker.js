@@ -5,7 +5,7 @@
  * ========================================================================== */
 "use strict";
 
-const KH_SW_CACHE = "kirayahub-pwa-v5";
+const KH_SW_CACHE = "kirayahub-pwa-v6";
 const KH_CORE_ASSETS = [
   "./",
   "./index.html",

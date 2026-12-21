@@ -12,7 +12,7 @@ const PROFILE_MENU_COLUMNS = [
       { key: "createUser", label: "Create User ID", icon: "user-plus", iconClass: "text-blue-400", bgClass: "bg-blue-500/15" },
       { key: "registerUser", label: "Register User", icon: "users", iconClass: "text-indigo-400", bgClass: "bg-indigo-500/15" },
       { key: "deleteCenter", label: "Delete Center", icon: "trash-2", iconClass: "text-rose-400", bgClass: "bg-rose-500/15" },
-      { key: "appDownload", label: "App Download", icon: "download", iconClass: "text-sky-400", bgClass: "bg-sky-500/15" },
+      { key: "appDownload", label: "App Download", icon: "smartphone", iconClass: "text-sky-400", bgClass: "bg-sky-500/15" },
     ],
   },
   {
@@ -1091,7 +1091,7 @@ function renderInlineProfileSection() {
         window.khPwaInstall &&
         typeof window.khPwaInstall.getAppIconDataUrl === "function" &&
         window.khPwaInstall.getAppIconDataUrl()) ||
-      "./pwa-192x192.png?v=5";
+      "./pwa-192x192.png?v=6";
     subBody = `
       <div class="space-y-5" data-testid="profile-app-download-panel">
         ${
@@ -1121,7 +1121,7 @@ function renderInlineProfileSection() {
                   </div>
                 </div>
                 <button type="button" data-pwa-action="install" data-testid="ap-install-pwa-btn" class="shrink-0 h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-600/25 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition cursor-pointer">
-                  ${iconHtml("download", "h-4 w-4")}
+                  ${iconHtml("smartphone", "h-4 w-4")}
                   <span>${pwaPromptReady ? "Install on Home Screen" : "Install KirayaHub App"}</span>
                 </button>
               </div>`

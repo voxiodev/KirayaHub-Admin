@@ -133,9 +133,9 @@ test("pwa-install.js avoids blob manifest override so Android Chrome installs tr
   assert.ok(iosGuide.steps.some((s) => s.includes("Add to Home Screen")));
 
   const ghManifest = ctx.buildDynamicPwaManifestObject("https://voxiodev.github.io/KirayaHub/alerts.html", {
-    icon192: "./pwa-192x192.png?v=5",
-    icon512: "./pwa-512x512.png?v=5",
-    maskable512: "./pwa-maskable-512x512.png?v=5",
+    icon192: "./pwa-192x192.png?v=6",
+    icon512: "./pwa-512x512.png?v=6",
+    maskable512: "./pwa-maskable-512x512.png?v=6",
   });
   assert.equal(ghManifest.name, "KirayaHub");
   assert.equal(ghManifest.short_name, "KirayaHub");
@@ -197,7 +197,7 @@ test("Install App lives under Profile -> App Download (not top header or Alerts 
   assert.doesNotMatch(utilsSrc, /function normalizeAppLinkUrl/);
 });
 
-test("service-worker.js and sw.js use relative ./ paths, cache v5, Network-First with skipWaiting & clients.claim, and auto-updates installed apps", () => {
+test("service-worker.js and sw.js use relative ./ paths, cache v6, Network-First with skipWaiting & clients.claim, and auto-updates installed apps", () => {
   const ctx = loadPwaHelpers();
   const swSrc = fs.readFileSync(path.join(ROOT, "service-worker.js"), "utf8");
   const swAltSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
@@ -222,7 +222,7 @@ test("service-worker.js and sw.js use relative ./ paths, cache v5, Network-First
   assert.notEqual(ctx.computeSimpleContentHash("v1-code"), ctx.computeSimpleContentHash("v2-code"));
 
   for (const [name, src] of [["service-worker.js", swSrc], ["sw.js", swAltSrc]]) {
-    assert.match(src, /kirayahub-pwa-v5/, `${name} cache version must be bumped to v5`);
+    assert.match(src, /kirayahub-pwa-v6/, `${name} cache version must be bumped to v6`);
     assert.match(src, /"\.\/index\.html"/, `${name} must use relative ./ paths`);
     assert.match(src, /"\.\/pwa-maskable-512x512\.png"/, `${name} must precache maskable icon`);
     assert.doesNotMatch(src, /new Request\(req\s*,/);

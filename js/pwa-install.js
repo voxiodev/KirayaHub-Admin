@@ -6,7 +6,7 @@
 
 const KH_PWA_DISMISS_KEY = "kh_pwa_install_dismissed_until_v1";
 const KH_PWA_DISMISS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
-const KH_PWA_ICON_VERSION = "5";
+const KH_PWA_ICON_VERSION = "6";
 const KH_PWA_THEME_DARK = "#070d19";
 const KH_PWA_THEME_LIGHT = "#ffffff";
 
