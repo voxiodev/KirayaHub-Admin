@@ -778,23 +778,72 @@ function markTenantLeftPreservingMeters(flat, endDate, nowMs = Date.now()) {
   };
 }
 
+function findActiveHistoryRecordForFlat(existingHistory, flat) {
+  if (!flat || !flat.id) return null;
+  const rawUid = String(flat.uniqueId || flat.renterId || "").trim().toLowerCase();
+  const rawName = String(flat.renterName || "").trim().toLowerCase();
+  const matches = (Array.isArray(existingHistory) ? existingHistory : []).filter((h) => {
+    if (!h || h.flatId !== flat.id) return false;
+    const st = String(h.status || "").trim().toLowerCase();
+    if (st !== "active") return false;
+    const hUid = String(h.uniqueId || h.renterId || "").trim().toLowerCase();
+    if (rawUid && hUid) return hUid === rawUid;
+    return Boolean(rawName) && String(h.renterName || "").trim().toLowerCase() === rawName;
+  });
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0];
+  return [...matches].sort((a, b) => {
+    const aMs = Math.max(Number(a.assignedAtMs) || 0, Number(a.createdAtMs) || 0, parseRenterHistoryDateMs(a.joinDate));
+    const bMs = Math.max(Number(b.assignedAtMs) || 0, Number(b.createdAtMs) || 0, parseRenterHistoryDateMs(b.joinDate));
+    return bMs - aMs;
+  })[0];
+}
+
+function buildUniqueHistoryRecordId(existingHistory, baseId, nowMs = Date.now()) {
+  const existingIds = new Set(
+    (Array.isArray(existingHistory) ? existingHistory : []).map((h) => String(h?.id || "").trim()).filter(Boolean)
+  );
+  const cleanBase = String(baseId || `hist_${nowMs}`).trim();
+  if (!existingIds.has(cleanBase)) return cleanBase;
+  let candidate = `${cleanBase}_${nowMs}`;
+  let suffix = 1;
+  while (existingIds.has(candidate)) {
+    candidate = `${cleanBase}_${nowMs}_${suffix++}`;
+  }
+  return candidate;
+}
+
+function resolveActiveHistoryRecordIdForFlat(existingHistory, flat, nowMs = Date.now()) {
+  if (!flat || !flat.id) return `hist_${nowMs}`;
+  const explicitId = String(flat.activeHistoryId || flat.historyRecordId || "").trim();
+  if (explicitId && !explicitId.startsWith("live_") && !explicitId.startsWith("active_")) {
+    const matchById = (Array.isArray(existingHistory) ? existingHistory : []).find((h) => h && h.id === explicitId);
+    if (!matchById || String(matchById.status || "Active").trim().toLowerCase() === "active") {
+      return explicitId;
+    }
+  }
+  const activeMatch = findActiveHistoryRecordForFlat(existingHistory, flat);
+  if (activeMatch && activeMatch.id) return String(activeMatch.id);
+  const uid = String(flat.uniqueId || flat.renterId || "").trim();
+  const baseId = uid ? `hist_${flat.id}_${uid}` : `hist_${flat.id}_${nowMs}`;
+  return buildUniqueHistoryRecordId(existingHistory, baseId, nowMs);
+}
+
 function archiveAndResetFlatOnLeft({ flat, draft, property, existingHistory = [], nowMs = Date.now() }) {
   const d = draft || flat || {};
   const today = getISTDateString(nowMs);
   const resolvedEndDate = String(d.endDate || flat.endDate || today).trim() || today;
   const rawUid = String(flat.uniqueId || flat.renterId || "").trim();
   const archiveUid = rawUid || `RNT-${flat.id}-${nowMs}`;
-  const existingMatch = (existingHistory || []).find(
-    (h) =>
-      h &&
-      h.flatId === flat.id &&
-      rawUid &&
-      String(h.uniqueId || h.renterId || "").trim() === rawUid
-  );
+  // ONLY match an Active stay record — NEVER overwrite an older Left/Shifted stay record for the same Unique ID
+  const existingMatch = findActiveHistoryRecordForFlat(existingHistory, flat);
   const nextFlatName = String(d.flatName || flat.flatName || "").trim() || flat.flatName || "";
+  const resolvedArchiveId = existingMatch?.id
+    ? String(existingMatch.id)
+    : buildUniqueHistoryRecordId(existingHistory, `hist_${flat.id}_${archiveUid}`, nowMs);
   const archivedRecord = {
     ...(existingMatch || {}),
-    id: existingMatch?.id || `hist_${flat.id}_${archiveUid}`,
+    id: resolvedArchiveId,
     flatId: flat.id,
     flatName: nextFlatName,
     propertyId: flat.propertyId || property?.id || "",
@@ -1658,12 +1707,15 @@ function executeRenterReactivation({
     carriedForwardAmount: 0,
     carriedForwardType: "",
   };
-  const existingIds = new Set((Array.isArray(existingHistory) ? existingHistory : []).map((h) => String(h?.id || "")));
-  let newRecordId = `hist_${targetFlat.id}_${nowMs}`;
-  let suffix = 1;
-  while (existingIds.has(newRecordId)) {
-    newRecordId = `hist_${targetFlat.id}_${nowMs}_${suffix++}`;
-  }
+  const newRecordId = buildUniqueHistoryRecordId(
+    existingHistory,
+    `hist_${targetFlat.id}_${resolvedUid || nowMs}_${nowMs}`,
+    nowMs
+  );
+  const reactivatedFlatWithStayId = {
+    ...reactivatedFlat,
+    activeHistoryId: newRecordId,
+  };
   const newActiveHistoryRecord = {
     id: newRecordId,
     flatId: targetFlat.id,
@@ -1710,6 +1762,8 @@ function executeRenterReactivation({
     carriedForwardAdvance: 0,
     carriedForwardAmount: 0,
     carriedForwardType: "",
+    reactivatedFromHistoryId: String(record.id || ""),
+    assignedAtMs: nowMs,
     createdAtMs: nowMs,
   };
   const nextHistory = [
@@ -1718,7 +1772,7 @@ function executeRenterReactivation({
   ];
   return {
     ok: true,
-    reactivatedFlat,
+    reactivatedFlat: reactivatedFlatWithStayId,
     newActiveHistoryRecord,
     nextHistory,
   };
@@ -3345,22 +3399,43 @@ function buildRenterFinancialSummary(renterId, bills, tenantStatus = "Active", f
   const cleanName = String(openingOpts?.renterName || "").trim().toLowerCase();
   const targetFlatId = String(flatId || openingOpts?.flatId || "").trim();
 
+  const optStatus = String(openingOpts?.status || tenantStatus || "").trim().toLowerCase();
+  const optStayAssignedMs = Math.max(Number(openingOpts?.assignedAtMs) || 0, Number(openingOpts?.createdAtMs) || 0);
+  const optStayArchivedMs = Number(openingOpts?.archivedAtMs) || 0;
+  const optStayId = String(openingOpts?.id || "").trim();
+  const isDistinctStayRecord = Boolean(optStayId && !optStayId.startsWith("live_") && !optStayId.startsWith("active_"));
+
   const matched = (bills || []).filter((b) => {
     if (!b) return false;
     const bFlatId = String(b.flatId || "").trim();
     if (targetFlatId && bFlatId && bFlatId !== targetFlatId) return false;
+    const bStayId = String(b.historyRecordId || b.stayId || "").trim();
+    if (isDistinctStayRecord && bStayId) {
+      return bStayId === optStayId;
+    }
     const bRenterId = String(b.renterId || "").trim().toLowerCase();
     const bUid = String(b.uniqueId || "").trim().toLowerCase();
+    let matchesIdentity = false;
     if ((bRenterId && uidSet.has(bRenterId)) || (bUid && uidSet.has(bUid))) {
-      return true;
-    }
-    if (cleanName) {
+      matchesIdentity = true;
+    } else if (cleanName) {
       const bName = String(b.renterName || "").trim().toLowerCase();
       if (bName && bName === cleanName && (!bRenterId || bRenterId === "vacant" || uidSet.size === 0)) {
-        return true;
+        matchesIdentity = true;
       }
     }
-    return false;
+    if (!matchesIdentity) return false;
+    const bCreatedMs = Number(b.createdAtMs) || 0;
+    if (bCreatedMs > 0) {
+      // Prevent bills from a prior stay bleeding into a returning Active stay (and vice versa)
+      if (optStatus === "active" && optStayAssignedMs > 0 && bCreatedMs <= optStayAssignedMs) {
+        return false;
+      }
+      if (optStatus === "left" && optStayArchivedMs > 0 && bCreatedMs > optStayArchivedMs) {
+        return false;
+      }
+    }
+    return true;
   });
 
   return computeRenterLedgerBreakdown(matched, tenantStatus, openingOpts);
@@ -3479,12 +3554,13 @@ function mergeWorkspacePreservingTransferFields(prevWs, nextWs) {
   });
 
   const prevHistById = new Map((Array.isArray(prev.renterHistory) ? prev.renterHistory : []).map((h) => [String(h?.id || ""), h]));
-  const prevHistByFlatUid = new Map();
+  const prevHistByFlatUidStatus = new Map();
   (Array.isArray(prev.renterHistory) ? prev.renterHistory : []).forEach((h) => {
     if (!h) return;
     const fId = nonEmptyStr(h.flatId);
     const uid = nonEmptyStr(h.uniqueId || h.renterId).toLowerCase();
-    if (fId && uid) prevHistByFlatUid.set(`${fId}__${uid}`, h);
+    const st = nonEmptyStr(h.status || "Active").toLowerCase();
+    if (fId && uid && st) prevHistByFlatUidStatus.set(`${fId}__${uid}__${st}`, h);
   });
 
   const mergedHistory = (Array.isArray(nextWs.renterHistory) ? nextWs.renterHistory : []).map((nextRec) => {
@@ -3492,9 +3568,13 @@ function mergeWorkspacePreservingTransferFields(prevWs, nextWs) {
     const recId = String(nextRec.id || "");
     const fId = nonEmptyStr(nextRec.flatId);
     const uid = nonEmptyStr(nextRec.uniqueId || nextRec.renterId).toLowerCase();
-    const prevRec = prevHistById.get(recId) || (fId && uid ? prevHistByFlatUid.get(`${fId}__${uid}`) : null);
-
     let nextStatus = nonEmptyStr(nextRec.status || "Active") || "Active";
+    // Match strictly by exact stay ID first. Only fall back when the incoming row has no ID
+    // AND shares the same status so distinct Left and Active stays for the same Unique ID never cross-merge.
+    const prevRec =
+      (recId && prevHistById.get(recId)) ||
+      (!recId && fId && uid ? prevHistByFlatUidStatus.get(`${fId}__${uid}__${nextStatus.toLowerCase()}`) : null);
+
     const out = { ...nextRec, status: nextStatus };
 
     if (prevRec) {
@@ -6308,76 +6388,223 @@ function formatUtrCardSubtextLine(item) {
   return parts.join(" · ");
 }
 
-function applyUtrApprovalToBillsLocal(bills = [], utrItem = null, paymentDate = "") {
-  const list = Array.isArray(bills) ? [...bills] : [];
-  if (!utrItem || !list.length) return { updatedBills: list, updatedBill: null };
-  const targetReceiptId = String(utrItem.receiptId || utrItem.billId || "").trim();
+function normalizeUtrMonthKeyLocal(rawVal) {
+  const s = String(rawVal || "").trim();
+  if (!s) return "";
+  const ym = /^(\d{4})-(\d{1,2})/.exec(s);
+  if (ym) return `${ym[1]}-${String(ym[2]).padStart(2, "0")}`;
+  const monthNames = {
+    january: "01", jan: "01",
+    february: "02", feb: "02",
+    march: "03", mar: "03",
+    april: "04", apr: "04",
+    may: "05",
+    june: "06", jun: "06",
+    july: "07", jul: "07",
+    august: "08", aug: "08",
+    september: "09", sep: "09", sept: "09",
+    october: "10", oct: "10",
+    november: "11", nov: "11",
+    december: "12", dec: "12",
+  };
+  const cleaned = s.replace(/,/g, " ").replace(/\s+/g, " ").trim();
+  const tm = /^([A-Za-z]+)[\s-]+(\d{4})$/.exec(cleaned);
+  if (tm) {
+    const mm = monthNames[tm[1].toLowerCase()];
+    if (mm) return `${tm[2]}-${mm}`;
+  }
+  return "";
+}
+
+function normUtrMonthTextLocal(rawVal) {
+  return String(rawVal || "").trim().toLowerCase().replace(/[,_-]+/g, " ").replace(/\s+/g, " ");
+}
+
+function computeUtrReceiptStatus(closingBalance, totalAmountPaid) {
+  const closing = roundMoney(Number(closingBalance) || 0);
+  const paid = roundMoney(Number(totalAmountPaid) || 0);
+  if (closing <= 0) return "Paid";
+  return paid > 0 ? "Partially Paid" : "Due";
+}
+
+function findTargetBillIndexForUtr(list, utrItem, options = {}) {
+  if (!Array.isArray(list) || !list.length || !utrItem) return -1;
+  const utrId = String(utrItem.id || utrItem.paymentId || "").trim();
+  const instId = utrId ? `inst_utr_${utrId}` : "";
+  const directIds = [
+    utrItem.appliedBillId,
+    utrItem.targetBillId,
+    utrItem.receiptId,
+    utrItem.billId,
+  ]
+    .map((v) => String(v || "").trim())
+    .filter(Boolean);
+
+  for (const directId of directIds) {
+    const directIdx = list.findIndex((b) => String(b?.id || "").trim() === directId);
+    if (directIdx >= 0) return directIdx;
+  }
+
+  if (instId) {
+    const instIdx = list.findIndex((b) =>
+      Array.isArray(b?.installments) && b.installments.some((inst) => String(inst?.id || "").trim() === instId)
+    );
+    if (instIdx >= 0) return instIdx;
+  }
+
+  if (options.strictIdOrInstallmentOnly) return -1;
+
   const targetFlatId = String(utrItem.flatId || "").trim();
   const targetUid = String(utrItem.uniqueId || "").trim().toUpperCase();
-  const targetMonthNorm = normUtrStr(utrItem.billingMonth);
+  const targetFlatName = normUtrStr(utrItem.flatName);
+  const targetPropName = normUtrStr(utrItem.propertyName);
+  const targetRenterName = normUtrStr(utrItem.renterName);
+  const targetMonthKey = normalizeUtrMonthKeyLocal(utrItem.billingMonth);
+  const targetMonthNorm = normUtrMonthTextLocal(utrItem.billingMonth);
 
-  let idx = targetReceiptId
-    ? list.findIndex((b) => String(b?.id || "") === targetReceiptId)
-    : -1;
-  if (idx < 0) {
-    idx = list.findIndex((b) => {
-      if (!b) return false;
-      const flatMatch =
-        (targetFlatId && String(b.flatId || "") === targetFlatId) ||
-        (targetUid && String(b.uniqueId || b.renterId || "").trim().toUpperCase() === targetUid) ||
-        (utrItem.flatName && normUtrStr(b.flatName) === normUtrStr(utrItem.flatName));
-      if (!flatMatch) return false;
-      if (targetMonthNorm) {
-        return normUtrStr(b.billingMonth) === targetMonthNorm;
-      }
-      return Number(b.closingBalance || 0) > 0;
-    });
+  const candidates = [];
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i];
+    if (!b) continue;
+    const bUid = String(b.uniqueId || b.renterId || "").trim().toUpperCase();
+    const flatMatch =
+      (targetFlatId && String(b.flatId || "").trim() === targetFlatId) ||
+      (targetUid && bUid && bUid === targetUid) ||
+      (targetFlatName &&
+        normUtrStr(b.flatName) === targetFlatName &&
+        (!targetPropName || !b.propertyName || normUtrStr(b.propertyName) === targetPropName) &&
+        (!targetRenterName || !b.renterName || normUtrStr(b.renterName) === targetRenterName));
+    if (!flatMatch) continue;
+    candidates.push({ b, idx: i });
   }
-  if (idx < 0) return { updatedBills: list, updatedBill: null };
+  if (!candidates.length) return -1;
+
+  if (targetMonthKey || targetMonthNorm) {
+    const monthMatches = candidates.filter(({ b }) => {
+      const bKey = normalizeUtrMonthKeyLocal(b.billingMonthKey || b.billingMonth || b.billingDate);
+      if (targetMonthKey && bKey && bKey === targetMonthKey) return true;
+      return Boolean(targetMonthNorm && normUtrMonthTextLocal(b.billingMonth) === targetMonthNorm);
+    });
+    if (monthMatches.length) {
+      monthMatches.sort((a, b) => Number(b.b.createdAtMs || 0) - Number(a.b.createdAtMs || 0));
+      return monthMatches[0].idx;
+    }
+  }
+
+  const dueMatch = candidates.find(({ b }) => Number(b.closingBalance || 0) > 0);
+  if (dueMatch) return dueMatch.idx;
+  candidates.sort((a, b) => Number(b.b.createdAtMs || 0) - Number(a.b.createdAtMs || 0));
+  return candidates[0].idx;
+}
+
+function applyUtrApprovalToBillsLocal(bills = [], utrItem = null, paymentDate = "") {
+  const list = Array.isArray(bills) ? [...bills] : [];
+  if (!utrItem || !list.length) return { updatedBills: list, updatedBill: null, originalBill: null, alreadyApplied: false };
+  const idx = findTargetBillIndexForUtr(list, utrItem);
+  if (idx < 0) return { updatedBills: list, updatedBill: null, originalBill: null, alreadyApplied: false };
 
   const orig = getImmutableReceiptData(list[idx]);
-  const addAmount = roundMoney(utrItem.amount || 0);
+  const utrId = String(utrItem.id || utrItem.paymentId || "").trim();
+  const instId = utrId ? `inst_utr_${utrId}` : "";
+  const existingInsts = Array.isArray(orig.installments) ? orig.installments.filter(Boolean) : [];
+  if (instId && existingInsts.some((inst) => String(inst?.id || "").trim() === instId)) {
+    return { updatedBills: list, updatedBill: orig, originalBill: orig, alreadyApplied: true };
+  }
+
+  const addAmount = Math.max(0, roundMoney(utrItem.amount || 0));
   const nextTotalPaid = roundMoney((Number(orig.totalAmountPaid) || 0) + addAmount);
   const grandTotal = roundMoney(orig.grandTotalBilled || 0);
   const nextClosing = roundMoney(grandTotal - nextTotalPaid);
-  const nextStatus = nextClosing <= 0 ? "Paid" : "Due";
+  const nextStatus = computeUtrReceiptStatus(nextClosing, nextTotalPaid);
+  const payDate = String(paymentDate || utrItem.paymentDate || orig.paymentDate || getISTDateString()).trim();
+  const utrMode = normalizeUtrPaymentMode(utrItem.paymentMode || orig.paymentMode);
+  const nextInstallments = addAmount > 0 && instId
+    ? [
+        ...existingInsts,
+        {
+          id: instId,
+          amount: addAmount,
+          mode: utrMode === "Cash" ? "Cash" : utrMode === "Bank Transfer" ? "Bank Transfer (UTR)" : "UPI (UTR)",
+          date: payDate,
+          note: `UTR ${utrItem.utrNumber || utrId} Approved`,
+        },
+      ]
+    : existingInsts;
+
   const updatedBill = createImmutableBillSnapshot({
     ...orig,
     totalAmountPaid: nextTotalPaid,
     closingBalance: nextClosing,
     status: nextStatus,
-    paymentDate: String(paymentDate || utrItem.paymentDate || orig.paymentDate || getISTDateString()),
-    paymentMode: normalizeUtrPaymentMode(utrItem.paymentMode || orig.paymentMode),
+    paymentDate: payDate,
+    paymentMode: utrMode,
     utrNumber: utrItem.utrNumber || orig.utrNumber || "",
+    installments: nextInstallments,
     locked: true,
   });
   const updatedBills = upsertEditedBillInList(list, orig.id, updatedBill);
-  return { updatedBills, updatedBill };
+  return { updatedBills, updatedBill, originalBill: orig, alreadyApplied: false };
 }
 
 function revertUtrApprovalOnBillsLocal(bills = [], utrItem = null) {
   const list = Array.isArray(bills) ? [...bills] : [];
-  if (!utrItem || !list.length) return { updatedBills: list, revertedBill: null };
-  const targetId = String(utrItem.appliedBillId || utrItem.receiptId || utrItem.billId || "").trim();
-  if (!targetId) return { updatedBills: list, revertedBill: null };
-  const idx = list.findIndex((b) => String(b?.id || "") === targetId);
-  if (idx < 0) return { updatedBills: list, revertedBill: null };
+  if (!utrItem || !list.length) return { updatedBills: list, revertedBill: null, originalBill: null, revertedAmount: 0 };
+  const idx = findTargetBillIndexForUtr(list, utrItem, { strictIdOrInstallmentOnly: true });
+  if (idx < 0) return { updatedBills: list, revertedBill: null, originalBill: null, revertedAmount: 0 };
 
   const orig = getImmutableReceiptData(list[idx]);
-  const subAmount = roundMoney(utrItem.appliedAmount || utrItem.amount || 0);
-  const nextTotalPaid = Math.max(0, roundMoney((Number(orig.totalAmountPaid) || 0) - subAmount));
+  const utrId = String(utrItem.id || utrItem.paymentId || "").trim();
+  const instId = utrId ? `inst_utr_${utrId}` : "";
+  const existingInsts = Array.isArray(orig.installments) ? orig.installments.filter(Boolean) : [];
+  const matchedInst = instId
+    ? existingInsts.find((inst) => String(inst?.id || "").trim() === instId) || null
+    : null;
+  const nextInstallments = instId
+    ? existingInsts.filter((inst) => String(inst?.id || "").trim() !== instId)
+    : existingInsts;
+
+  const prevTotalPaid = Math.max(0, roundMoney(Number(orig.totalAmountPaid) || 0));
+  const rawSub = matchedInst
+    ? Number(matchedInst.amount) || 0
+    : Number(utrItem.appliedAmount || utrItem.amount || 0);
+  const subAmount = Math.max(0, roundMoney(rawSub));
+  if (!matchedInst && prevTotalPaid <= 0) {
+    return { updatedBills: list, revertedBill: null, originalBill: orig, revertedAmount: 0 };
+  }
+
+  const nextTotalPaid = Math.max(0, roundMoney(prevTotalPaid - subAmount));
   const grandTotal = roundMoney(orig.grandTotalBilled || 0);
   const nextClosing = roundMoney(grandTotal - nextTotalPaid);
-  const nextStatus = nextClosing <= 0 ? "Paid" : "Due";
+  const nextStatus = computeUtrReceiptStatus(nextClosing, nextTotalPaid);
+  const lastRemaining = nextInstallments.length > 0 ? nextInstallments[nextInstallments.length - 1] : null;
+  const nextPaymentMode = lastRemaining
+    ? String(lastRemaining.mode || orig.paymentMode || "").trim()
+    : nextTotalPaid <= 0
+    ? ""
+    : String(orig.paymentMode || "").trim();
+  const nextPaymentDate = lastRemaining
+    ? String(lastRemaining.date || orig.paymentDate || "").trim()
+    : nextTotalPaid <= 0
+    ? ""
+    : String(orig.paymentDate || "").trim();
+  const nextUtrNumber =
+    nextTotalPaid <= 0 || String(orig.utrNumber || "").trim() === String(utrItem.utrNumber || "").trim()
+      ? ""
+      : String(orig.utrNumber || "").trim();
+
   const revertedBill = createImmutableBillSnapshot({
     ...orig,
     totalAmountPaid: nextTotalPaid,
     closingBalance: nextClosing,
     status: nextStatus,
+    paymentMode: nextPaymentMode,
+    paymentDate: nextPaymentDate,
+    utrNumber: nextUtrNumber,
+    installments: nextInstallments,
     locked: true,
   });
   const updatedBills = upsertEditedBillInList(list, orig.id, revertedBill);
-  return { updatedBills, revertedBill };
+  return { updatedBills, revertedBill, originalBill: orig, revertedAmount: subAmount };
 }
 
 function normalizeMaintenanceTicketStatus(status) {
@@ -7748,13 +7975,8 @@ function resolveViewingRenterProfile(viewing, workspace) {
       : null;
 
   if (flat && (viewId === `live_${flat.id}` || viewId === `active_${flat.id}`)) {
-    const liveHistMatch = history.find(
-      (h) =>
-        h &&
-        h.flatId === flat.id &&
-        viewUid &&
-        resolveRenterRecordUniqueId(h).toUpperCase() === viewUid
-    );
+    // Only match an Active history stay so old Left stay data never leaks onto the active returning tenant
+    const liveHistMatch = findActiveHistoryRecordForFlat(history, flat);
     const liveReason =
       flat.leaveReason !== undefined && String(flat.leaveReason || "").trim() !== ""
         ? flat.leaveReason
@@ -7780,12 +8002,14 @@ function resolveViewingRenterProfile(viewing, workspace) {
       leaveReason: normalizeLeaveReason(byId.leaveReason ?? viewing.leaveReason ?? ""),
     };
   }
-  if (viewUid) {
+  if (!viewId && viewUid) {
+    const viewStatusLower = String(viewing.status || "").trim().toLowerCase();
     const byUid = history.find(
       (h) =>
         h &&
         resolveRenterRecordUniqueId(h).toUpperCase() === viewUid &&
-        (!viewing.flatId || h.flatId === viewing.flatId)
+        (!viewing.flatId || h.flatId === viewing.flatId) &&
+        (!viewStatusLower || String(h.status || "").trim().toLowerCase() === viewStatusLower)
     );
     if (byUid) {
       return {
@@ -7817,6 +8041,7 @@ function updateRenterLeaveReasonInWorkspace({ workspace, record, leaveReason }) 
   const targetUid = resolveRenterRecordUniqueId(rec);
   const targetUidUpper = targetUid.toUpperCase();
   const targetFlatId = String(rec.flatId || "").trim();
+  const targetStatusLower = String(rec.status || "").trim().toLowerCase();
   const isLiveSynthetic = targetId.startsWith("live_") || targetId.startsWith("active_");
 
   const flats = Array.isArray(ws.flats) ? ws.flats : [];
@@ -7824,21 +8049,38 @@ function updateRenterLeaveReasonInWorkspace({ workspace, record, leaveReason }) 
 
   let matchedAnyHistory = false;
   let updatedHistoryRecord = null;
+  const activeHistMatch = isLiveSynthetic
+    ? findActiveHistoryRecordForFlat(history, { id: targetFlatId, uniqueId: targetUid, renterName: rec.renterName })
+    : null;
   const nextHistory = history.map((h) => {
     if (!h) return h;
     const hId = String(h.id || "").trim();
     const hUidUpper = resolveRenterRecordUniqueId(h).toUpperCase();
     const hFlatId = String(h.flatId || "").trim();
+    const hStatusLower = String(h.status || "Active").trim().toLowerCase();
+    // Strict stay isolation: when targeting a concrete stay ID, NEVER touch any other stay sharing the same Unique ID
     const idMatch = Boolean(targetId && !isLiveSynthetic && hId === targetId);
-    const uidMatch = Boolean(
-      targetUidUpper &&
-        hUidUpper === targetUidUpper &&
-        (!targetFlatId || !hFlatId || hFlatId === targetFlatId)
+    const liveMatch = Boolean(
+      isLiveSynthetic &&
+        ((activeHistMatch && hId === activeHistMatch.id) ||
+          (!activeHistMatch &&
+            hStatusLower === "active" &&
+            targetUidUpper &&
+            hUidUpper === targetUidUpper &&
+            (!targetFlatId || !hFlatId || hFlatId === targetFlatId)))
     );
-    if (idMatch || uidMatch) {
+    const fallbackNoIdMatch = Boolean(
+      !targetId &&
+        !isLiveSynthetic &&
+        targetUidUpper &&
+        hUidUpper === targetUidUpper &&
+        (!targetFlatId || !hFlatId || hFlatId === targetFlatId) &&
+        (!targetStatusLower || hStatusLower === targetStatusLower)
+    );
+    if (idMatch || liveMatch || fallbackNoIdMatch) {
       matchedAnyHistory = true;
       const nextRec = { ...h, leaveReason: nextReason };
-      if (idMatch || !updatedHistoryRecord) updatedHistoryRecord = nextRec;
+      if (idMatch || liveMatch || !updatedHistoryRecord) updatedHistoryRecord = nextRec;
       return nextRec;
     }
     return h;
@@ -7847,9 +8089,13 @@ function updateRenterLeaveReasonInWorkspace({ workspace, record, leaveReason }) 
   const resolvedHistId =
     !isLiveSynthetic && targetId
       ? targetId
-      : targetFlatId && targetUid
-      ? `hist_${targetFlatId}_${targetUid}`
-      : targetId || `hist_${Date.now()}`;
+      : activeHistMatch?.id
+      ? String(activeHistMatch.id)
+      : resolveActiveHistoryRecordIdForFlat(
+          history,
+          { id: targetFlatId, uniqueId: targetUid, renterName: rec.renterName },
+          Date.now()
+        );
 
   if (!matchedAnyHistory) {
     const createdRec = {
@@ -7868,11 +8114,17 @@ function updateRenterLeaveReasonInWorkspace({ workspace, record, leaveReason }) 
   const nextFlats = flats.map((f) => {
     if (!f || !targetFlatId || f.id !== targetFlatId) return f;
     const fUidUpper = resolveRenterRecordUniqueId(f).toUpperCase();
+    const flatIsActive =
+      Boolean(String(f.renterName || "").trim()) &&
+      f.renterStatus !== "Vacant" &&
+      f.renterStatus !== "Left";
+    // Editing an old Left stay record must NEVER modify the active flat occupant
     const matchesFlatOccupant =
       isLiveSynthetic ||
       rec.sourceType === "active_flat" ||
-      (targetUidUpper && fUidUpper === targetUidUpper) ||
-      (!targetUidUpper && rec.status === "Active");
+      (targetStatusLower === "active" &&
+        flatIsActive &&
+        ((targetUidUpper && fUidUpper === targetUidUpper) || !targetUidUpper));
     if (!matchesFlatOccupant) return f;
     updatedFlat = { ...f, leaveReason: nextReason };
     return updatedFlat;
@@ -7976,11 +8228,19 @@ function applyFamilyMembersUpdateToWorkspace({ workspace, flatId, familyMembers,
 
   const targetUid = String(updatedFlat?.uniqueId || updatedFlat?.renterId || "").trim().toUpperCase();
   const targetName = String(updatedFlat?.renterName || "").trim().toLowerCase();
+  const activeHistMatch = updatedFlat
+    ? findActiveHistoryRecordForFlat(ws.renterHistory, updatedFlat)
+    : null;
   const nextHistory = (Array.isArray(ws.renterHistory) ? ws.renterHistory : []).map((h) => {
-    if (!h || h.flatId !== targetFlatId || String(h.status || "Active") !== "Active") return h;
+    if (!h || h.flatId !== targetFlatId || String(h.status || "Active").trim().toLowerCase() !== "active") return h;
+    if (activeHistMatch && h.id !== activeHistMatch.id) return h;
     const hUid = String(h.uniqueId || h.renterId || "").trim().toUpperCase();
     const hName = String(h.renterName || "").trim().toLowerCase();
-    if ((targetUid && hUid && hUid === targetUid) || (targetName && hName === targetName)) {
+    if (
+      (activeHistMatch && h.id === activeHistMatch.id) ||
+      (targetUid && hUid && hUid === targetUid) ||
+      (targetName && hName === targetName)
+    ) {
       return {
         ...h,
         familyMembers: nextList.map((m) => ({ ...m })),

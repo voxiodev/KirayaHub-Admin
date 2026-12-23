@@ -2154,6 +2154,7 @@ function subscribeFirebaseUtrPayments(onUpdate) {
             utrNumber: String(data.utrNumber || "").trim(),
             billingMonth: String(data.billingMonth || ""),
             receiptId: String(data.receiptId || data.billId || ""),
+            targetBillId: String(data.targetBillId || ""),
             appliedBillId: String(data.appliedBillId || ""),
             appliedAmount: roundMoney(data.appliedAmount || 0),
             paymentDate: String(data.paymentDate || ""),
@@ -2165,6 +2166,9 @@ function subscribeFirebaseUtrPayments(onUpdate) {
             notes: String(data.notes || ""),
             submittedBy: String(data.submittedBy || ""),
             verifiedBy: String(data.verifiedBy || ""),
+            revertedBy: String(data.revertedBy || ""),
+            approvedAtMs: Number(data.approvedAtMs || 0),
+            revertedAtMs: Number(data.revertedAtMs || 0),
             createdAtMs: Number(data.createdAtMs || 0),
             updatedAtMs: Number(data.updatedAtMs || 0),
           };

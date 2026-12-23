@@ -368,6 +368,9 @@ function buildFlatFormData(flat, files = {}) {
   appendFormField(fd, "renterName", flat.renterName || "");
   appendFormField(fd, "uniqueId", flat.uniqueId || flat.renterId || "");
   appendFormField(fd, "renterId", flat.renterId || flat.uniqueId || "");
+  if (flat.activeHistoryId || flat.historyRecordId) {
+    appendFormField(fd, "activeHistoryId", String(flat.activeHistoryId || flat.historyRecordId).trim());
+  }
   appendFormField(fd, "aadhaarNumber", flat.aadhaarNumber || "");
   appendFormField(fd, "mobileNumber", formatIndianPhoneForStorage(flat.mobileNumber || ""));
   appendFormField(fd, "altMobileNumber", formatIndianPhoneForStorage(flat.altMobileNumber || ""));
@@ -449,6 +452,7 @@ async function saveRenterLeaveReasonToAppsScript({ record, leaveReason, prop = n
   const flatId = String(rec.flatId || "").trim();
   const recordId = String(rec.id || "").trim();
   const isLiveSynthetic = recordId.startsWith("live_") || recordId.startsWith("active_");
+  const isActiveRecord = isLiveSynthetic || String(rec.status || "").trim().toLowerCase() === "active";
   const persistedId =
     recordId && !isLiveSynthetic
       ? recordId
@@ -459,12 +463,14 @@ async function saveRenterLeaveReasonToAppsScript({ record, leaveReason, prop = n
   const res = await callAppsScript("save_renter_leave_reason", {
     id: persistedId,
     recordId: persistedId,
+    exactIdOnly: Boolean(recordId && !isLiveSynthetic),
+    targetStatus: String(rec.status || ""),
     uniqueId: uid,
     renterId: uid,
     flatId,
     leaveReason: cleanReason,
     reason: cleanReason,
-    updateFlat: isLiveSynthetic || String(rec.status || "") === "Active",
+    updateFlat: isActiveRecord,
     record: {
       ...rec,
       id: persistedId,
@@ -569,7 +575,8 @@ function buildRenterFormData({ flat, prop, archived = null, isNewAssignment = fa
     appendFormField(fd, "syncAadhaarByUniqueId", "true");
   }
   if (historyOnly) appendFormField(fd, "historyOnly", "true");
-  appendFormField(fd, "id", recordId || (uid ? `hist_${flat.id}_${uid}` : `renter_${flat.id}`));
+  const resolvedStayId = recordId || String(flat.activeHistoryId || flat.historyRecordId || "").trim();
+  appendFormField(fd, "id", resolvedStayId || (uid ? `hist_${flat.id}_${uid}` : `renter_${flat.id}`));
   appendFormField(fd, "flatId", flat.id || "");
   appendFormField(fd, "flatName", flat.flatName || "");
   appendFormField(fd, "propertyId", flat.propertyId || prop?.id || "");

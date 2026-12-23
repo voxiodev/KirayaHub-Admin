@@ -1314,13 +1314,73 @@ document.addEventListener("click", async (e) => {
         renderApp();
         try {
           const localBillUpdate = applyUtrApprovalToBillsLocal(state.workspace.bills, item, item.paymentDate);
-          const res = await callAppsScript("approve_utr_payment", { paymentId: pid, verifiedBy: reviewer, reviewedBy: reviewer, amount: item.amount, renterName: item.renterName || "", propertyName: item.propertyName || "", flatName: item.flatName || "", uniqueId: item.uniqueId || "", billingMonth: item.billingMonth || "", receiptId: item.receiptId || item.billId || "", paymentDate: item.paymentDate || getISTDateString(), utrNumber: item.utrNumber || "" });
+          const targetHintBillId = String(localBillUpdate.updatedBill?.id || item.appliedBillId || item.targetBillId || item.receiptId || item.billId || "").trim();
+          const res = await callAppsScript("approve_utr_payment", {
+            paymentId: pid,
+            verifiedBy: reviewer,
+            reviewedBy: reviewer,
+            amount: item.amount,
+            paymentMode: normalizeUtrPaymentMode(item.paymentMode),
+            renterName: item.renterName || "",
+            propertyName: item.propertyName || "",
+            flatName: item.flatName || "",
+            uniqueId: item.uniqueId || "",
+            billingMonth: item.billingMonth || "",
+            receiptId: item.receiptId || item.billId || targetHintBillId,
+            appliedBillId: targetHintBillId,
+            paymentDate: item.paymentDate || getISTDateString(),
+            utrNumber: item.utrNumber || "",
+            forceReapply: Boolean(Number(item.revertedAtMs || 0) > 0),
+          });
           const srvUpdatedBill = res.ok ? (res.raw?.updatedBill || res.data?.updatedBill) : null;
-          const appliedBill = srvUpdatedBill?.id ? createImmutableBillSnapshot({ ...srvUpdatedBill, locked: true }) : localBillUpdate.updatedBill;
-          if (srvUpdatedBill?.id) state.workspace.bills = upsertEditedBillInList(state.workspace.bills, appliedBill.id, appliedBill);
-          else if (localBillUpdate.updatedBill) state.workspace.bills = localBillUpdate.updatedBills;
+          let appliedBill = null;
+          if (srvUpdatedBill?.id) {
+            appliedBill = createImmutableBillSnapshot({
+              ...srvUpdatedBill,
+              uniqueId: srvUpdatedBill.uniqueId || localBillUpdate.originalBill?.uniqueId || "",
+              locked: true,
+            });
+            state.workspace.bills = upsertEditedBillInList(state.workspace.bills, appliedBill.id, appliedBill);
+          } else if (localBillUpdate.updatedBill) {
+            appliedBill = localBillUpdate.updatedBill;
+            state.workspace.bills = localBillUpdate.updatedBills;
+            if (localBillUpdate.originalBill && !localBillUpdate.alreadyApplied) {
+              await persistEditedBillToAppsScript(localBillUpdate.originalBill, appliedBill).catch(() => {});
+            }
+          }
+          if (appliedBill && state.receiptBill && String(state.receiptBill.id) === String(appliedBill.id)) {
+            state.receiptBill = appliedBill;
+          }
           saveWorkspaceSessionCache(state.workspace);
-          const approvedPayload = { ...item, status: "Approved", verifiedBy: reviewer, rejectionReason: "", appliedBillId: appliedBill?.id || item.receiptId || item.billId || "", appliedAmount: roundMoney(item.amount || 0), approvedAtMs: Date.now() };
+          const approvedBillId = appliedBill?.id || targetHintBillId || "";
+          const approvedPayload = {
+            ...item,
+            status: "Approved",
+            verifiedBy: reviewer,
+            rejectionReason: "",
+            targetBillId: approvedBillId,
+            appliedBillId: approvedBillId,
+            appliedAmount: roundMoney(item.amount || 0),
+            approvedAtMs: Date.now(),
+            revertedBy: "",
+            revertedAtMs: 0,
+          };
+          if (res.ok && Array.isArray(res.data)) {
+            state.adminPanel.utrSheetRows = res.data.map((row) =>
+              String(row?.id || row?.paymentId || "") === pid
+                ? { ...row, status: "Approved", verifiedBy: reviewer, targetBillId: approvedBillId || row.targetBillId || "" }
+                : row
+            );
+          } else {
+            state.adminPanel.utrSheetRows = (state.adminPanel.utrSheetRows || []).map((row) =>
+              String(row?.id || row?.paymentId || "") === pid
+                ? { ...row, status: "Approved", verifiedBy: reviewer, targetBillId: approvedBillId || row.targetBillId || "" }
+                : row
+            );
+          }
+          if (typeof khSessionCacheWrite === "function" && typeof KH_SESSION_CACHE_KEYS !== "undefined") {
+            khSessionCacheWrite(KH_SESSION_CACHE_KEYS.UTR_SHEET, state.adminPanel.utrSheetRows);
+          }
           await saveFirebaseUtrPayment(approvedPayload);
           state.adminPanel.utrFirebaseRows = [approvedPayload, ...(state.adminPanel.utrFirebaseRows || []).filter((x) => x.id !== pid)];
           state.adminPanel.utrPayments = (state.adminPanel.utrPayments || []).map((x) => x.id === pid ? approvedPayload : x);
@@ -1344,34 +1404,71 @@ document.addEventListener("click", async (e) => {
         renderApp();
         try {
           const resolvedBillId = String(item.appliedBillId || item.targetBillId || item.receiptId || item.billId || "").trim();
-          const origBill = resolvedBillId ? state.workspace.bills.find((b) => String(b.id) === resolvedBillId) : null;
           const revRes = revertUtrApprovalOnBillsLocal(
             state.workspace.bills,
             resolvedBillId && !item.appliedBillId ? { ...item, appliedBillId: resolvedBillId } : item
           );
-          if (revRes.revertedBill) {
-            state.workspace.bills = revRes.updatedBills;
-            saveWorkspaceSessionCache(state.workspace);
-            if (origBill) await persistEditedBillToAppsScript(origBill, revRes.revertedBill).catch(() => {});
-          }
+          const revertBillId = String(revRes.revertedBill?.id || revRes.originalBill?.id || resolvedBillId || "").trim();
+          const revertAmt = revRes.revertedAmount || roundMoney(item.appliedAmount || item.amount || 0);
           const utrSheetRes = await callAppsScript("revert_utr_payment", {
             paymentId: pid,
             role: actorRole,
             revertedBy: reviewer,
             verifiedBy: reviewer,
             reviewedBy: reviewer,
+            appliedBillId: revertBillId,
+            targetBillId: revertBillId,
+            receiptId: item.receiptId || item.billId || "",
+            appliedAmount: revertAmt,
           }).catch(() => null);
-          if (utrSheetRes?.ok && Array.isArray(utrSheetRes.data)) {
-            state.adminPanel.utrSheetRows = utrSheetRes.data;
-            if (typeof khSessionCacheWrite === "function" && typeof KH_SESSION_CACHE_KEYS !== "undefined") {
-              khSessionCacheWrite(KH_SESSION_CACHE_KEYS.UTR_SHEET, utrSheetRes.data);
+          const srvRevertedBill = utrSheetRes?.ok ? (utrSheetRes.raw?.revertedBill || utrSheetRes.data?.revertedBill) : null;
+          let finalRevertedBill = null;
+          if (srvRevertedBill?.id) {
+            finalRevertedBill = createImmutableBillSnapshot({
+              ...srvRevertedBill,
+              uniqueId: srvRevertedBill.uniqueId || revRes.originalBill?.uniqueId || "",
+              locked: true,
+            });
+            state.workspace.bills = upsertEditedBillInList(state.workspace.bills, finalRevertedBill.id, finalRevertedBill);
+          } else if (revRes.revertedBill) {
+            finalRevertedBill = revRes.revertedBill;
+            state.workspace.bills = revRes.updatedBills;
+            if (revRes.originalBill) {
+              await persistEditedBillToAppsScript(revRes.originalBill, finalRevertedBill).catch(() => {});
             }
           }
-          const revertedPayload = { ...item, status: "Pending", verifiedBy: "", targetBillId: "", appliedBillId: "", appliedAmount: 0, revertedBy: reviewer, revertedAtMs: Date.now() };
+          if (finalRevertedBill && state.receiptBill && String(state.receiptBill.id) === String(finalRevertedBill.id)) {
+            state.receiptBill = finalRevertedBill;
+          }
+          if (finalRevertedBill) {
+            saveWorkspaceSessionCache(state.workspace);
+          }
+          if (utrSheetRes?.ok && Array.isArray(utrSheetRes.data)) {
+            state.adminPanel.utrSheetRows = utrSheetRes.data;
+          } else {
+            state.adminPanel.utrSheetRows = (state.adminPanel.utrSheetRows || []).map((row) =>
+              String(row?.id || row?.paymentId || "") === pid
+                ? { ...row, status: "Pending", verifiedBy: "", targetBillId: "" }
+                : row
+            );
+          }
+          if (typeof khSessionCacheWrite === "function" && typeof KH_SESSION_CACHE_KEYS !== "undefined") {
+            khSessionCacheWrite(KH_SESSION_CACHE_KEYS.UTR_SHEET, state.adminPanel.utrSheetRows);
+          }
+          const revertedPayload = {
+            ...item,
+            status: "Pending",
+            verifiedBy: "",
+            targetBillId: "",
+            appliedBillId: "",
+            appliedAmount: 0,
+            revertedBy: reviewer,
+            revertedAtMs: Date.now(),
+          };
           await saveFirebaseUtrPayment(revertedPayload);
           state.adminPanel.utrFirebaseRows = [revertedPayload, ...(state.adminPanel.utrFirebaseRows || []).filter((x) => x.id !== pid)];
           state.adminPanel.utrPayments = (state.adminPanel.utrPayments || []).map((x) => x.id === pid ? revertedPayload : x);
-          showToast(revRes.revertedBill ? `UTR ${item.utrNumber || pid} reverted to Pending. Receipt balance restored to ₹${formatINR(revRes.revertedBill.closingBalance)}.` : `UTR ${item.utrNumber || pid} reverted to Pending.`);
+          showToast(finalRevertedBill ? `UTR ${item.utrNumber || pid} reverted to Pending. Receipt balance restored to ₹${formatINR(finalRevertedBill.closingBalance)}.` : `UTR ${item.utrNumber || pid} reverted to Pending.`);
         } finally { state.adminPanel.utrBusyId = ""; renderApp(); }
       }
       return;
@@ -2134,7 +2231,7 @@ document.addEventListener("click", async (e) => {
           state.profileFamilyModalOpen = false; state.profileShiftModalOpen = false;
           state.calcDraft = null; state.profileSaving = true; actionEl.disabled = true; renderApp();
           try {
-            await submitFormDataToAppsScript(buildRenterFormData({ flat: { ...flat, ...archivedRecord, id: flat.id, renterStatus: "Left" }, prop: updatedProp || prop, isNewAssignment: false, syncAadhaarByUniqueId: true, historyOnly: true, recordId: archivedRecord.id, files: { renterPhoto: d.renterPhotoFile, aadhaarFront: d.aadhaarFrontFile, aadhaarBack: d.aadhaarBackFile } }));
+            await submitFormDataToAppsScript(buildRenterFormData({ flat: { ...flat, ...archivedRecord, id: flat.id, renterStatus: "Left" }, prop: updatedProp || prop, isNewAssignment: false, historyOnly: true, recordId: archivedRecord.id, files: { renterPhoto: d.renterPhotoFile, aadhaarFront: d.aadhaarFrontFile, aadhaarBack: d.aadhaarBackFile } }));
             await submitFormDataToAppsScript(buildFlatFormData(resetFlat));
             state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => (f.id === flat.id ? resetFlat : f)), properties: updatedProp ? state.workspace.properties.map((p) => (p.id === updatedProp.id ? updatedProp : p)) : state.workspace.properties, renterHistory: nextHistory };
             saveWorkspaceSessionCache(state.workspace);
@@ -2161,12 +2258,46 @@ document.addEventListener("click", async (e) => {
           if (action === "save-renter-profile") { state.profileSaving = true; renderApp(); }
           actionEl.disabled = true;
           try {
-            if (action === "save-renter-profile") await submitFormDataToAppsScript(buildRenterFormData({ flat: updatedFlat, prop: updatedProp || prop, isNewAssignment: false, syncAadhaarByUniqueId: true, files: { renterPhoto: d.renterPhotoFile, aadhaarFront: d.aadhaarFrontFile, aadhaarBack: d.aadhaarBackFile } }));
+            const activeHistRecordId = action === "save-renter-profile" && !preserveVacant
+              ? resolveActiveHistoryRecordIdForFlat(state.workspace.renterHistory, updatedFlat, nowSaveMs)
+              : "";
+            const flatWithStayId = activeHistRecordId ? { ...updatedFlat, activeHistoryId: activeHistRecordId } : updatedFlat;
+            if (action === "save-renter-profile") await submitFormDataToAppsScript(buildRenterFormData({ flat: flatWithStayId, prop: updatedProp || prop, isNewAssignment: false, recordId: activeHistRecordId, files: { renterPhoto: d.renterPhotoFile, aadhaarFront: d.aadhaarFrontFile, aadhaarBack: d.aadhaarBackFile } }));
             else {
-              await submitFormDataToAppsScript(buildFlatFormData(updatedFlat));
+              await submitFormDataToAppsScript(buildFlatFormData(flatWithStayId));
               if (action === "save-utility-rates" && updatedProp) await submitFormDataToAppsScript(buildPropertyFormData(updatedProp));
             }
-            state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => (f.id === flat.id ? updatedFlat : f)), properties: updatedProp ? state.workspace.properties.map((p) => (p.id === updatedProp.id ? updatedProp : p)) : state.workspace.properties };
+            const nextHistoryAfterSave = (() => {
+              if (action !== "save-renter-profile" || !activeHistRecordId) return state.workspace.renterHistory;
+              const list = Array.isArray(state.workspace.renterHistory) ? state.workspace.renterHistory : [];
+              const exists = list.some((h) => h && h.id === activeHistRecordId);
+              if (!exists) return list;
+              return list.map((h) =>
+                h && h.id === activeHistRecordId
+                  ? {
+                      ...h,
+                      renterName: updatedFlat.renterName,
+                      mobileNumber: updatedFlat.mobileNumber,
+                      altMobileNumber: updatedFlat.altMobileNumber,
+                      aadhaarNumber: updatedFlat.aadhaarNumber,
+                      address: updatedFlat.address,
+                      rentPaymentMode: updatedFlat.rentPaymentMode,
+                      totalFamilyMembers: updatedFlat.totalFamilyMembers,
+                      familyMembers: Array.isArray(updatedFlat.familyMembers) ? updatedFlat.familyMembers.map((fm) => ({ ...fm })) : h.familyMembers,
+                      joinDate: updatedFlat.joinDate,
+                      endDate: updatedFlat.endDate,
+                      rentAmount: updatedFlat.rentAmount,
+                      electricityFixedRate: updatedFlat.electricityFixedRate,
+                      pngFixedRate: updatedFlat.pngFixedRate,
+                      waterFixedRate: updatedFlat.waterFixedRate,
+                      renterPhotoUrl: updatedFlat.renterPhotoUrl,
+                      aadhaarFrontUrl: updatedFlat.aadhaarFrontUrl,
+                      aadhaarBackUrl: updatedFlat.aadhaarBackUrl,
+                    }
+                  : h
+              );
+            })();
+            state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => (f.id === flat.id ? flatWithStayId : f)), properties: updatedProp ? state.workspace.properties.map((p) => (p.id === updatedProp.id ? updatedProp : p)) : state.workspace.properties, renterHistory: nextHistoryAfterSave };
             saveWorkspaceSessionCache(state.workspace);
             let accSync = null;
             if (action === "save-renter-profile" && updatedFlat.renterStatus !== "Vacant") {
@@ -2242,10 +2373,13 @@ document.addEventListener("click", async (e) => {
           state.profileDraft[urlField] = "";
           if (flat) {
             const updatedFlat = { ...flat, [urlField]: "" };
-            state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => (f.id === flat.id ? updatedFlat : f)) };
+            const kycActiveHistId = resolveActiveHistoryRecordIdForFlat(state.workspace.renterHistory, updatedFlat, Date.now());
+            const updatedFlatWithStay = { ...updatedFlat, activeHistoryId: kycActiveHistId };
+            const nextHistKyc = (state.workspace.renterHistory || []).map((h) => (h && h.id === kycActiveHistId ? { ...h, [urlField]: "" } : h));
+            state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => (f.id === flat.id ? updatedFlatWithStay : f)), renterHistory: nextHistKyc };
             saveWorkspaceSessionCache(state.workspace);
-            submitFormDataToAppsScript(buildRenterFormData({ flat: updatedFlat, prop, isNewAssignment: false })).catch(() => {});
-            submitFormDataToAppsScript(buildFlatFormData(updatedFlat)).catch(() => {});
+            submitFormDataToAppsScript(buildRenterFormData({ flat: updatedFlatWithStay, prop, isNewAssignment: false, recordId: kycActiveHistId })).catch(() => {});
+            submitFormDataToAppsScript(buildFlatFormData(updatedFlatWithStay)).catch(() => {});
             syncRenterDocumentUrlsToFirestore({ flatId: updatedFlat.id, flatName: updatedFlat.flatName, propertyId: updatedFlat.propertyId, uniqueId: updatedFlat.uniqueId || updatedFlat.renterId || "", renterId: updatedFlat.renterId || updatedFlat.uniqueId || "", renterName: updatedFlat.renterName || "", changes: { [urlField]: "" }, driveFileIds: { [urlField]: "" } }, prop?.name || "").catch(() => {});
           }
           renderApp();
@@ -2639,10 +2773,12 @@ document.addEventListener("click", async (e) => {
       if (!rhAltMobCheck.valid) { showToast(rhAltMobCheck.error); return; }
       const flat = state.workspace.flats.find((f) => f.id === (d.flatId || state.selectedFlatId)), prop = flat ? state.workspace.properties.find((p) => p.id === flat.propertyId) : null;
       const cleanUid = String(d.uniqueId || d.renterId || "").trim() || `RNT-${flat?.id || "hist"}-${Date.now()}`;
-      const finalRecordId = d.isLiveSynthetic ? `hist_${flat?.id || d.flatId}_${cleanUid}` : d.id || `hist_${flat?.id || d.flatId}_${cleanUid}`;
+      const finalRecordId = d.isLiveSynthetic
+        ? resolveActiveHistoryRecordIdForFlat(state.workspace.renterHistory, flat || { id: d.flatId, uniqueId: cleanUid, renterName: cleanName }, Date.now())
+        : d.id || resolveActiveHistoryRecordIdForFlat(state.workspace.renterHistory, { id: flat?.id || d.flatId, uniqueId: cleanUid, renterName: cleanName }, Date.now());
       const updatedHistRecord = { ...d, id: finalRecordId, flatId: flat?.id || d.flatId || "", flatName: flat?.flatName || d.flatName || "", propertyId: flat?.propertyId || d.propertyId || prop?.id || "", propertyName: prop?.name || d.propertyName || "", uniqueId: cleanUid, renterId: cleanUid, renterName: cleanName, status: d.status || "Left", mobileNumber: rhMobCheck.formattedStorage, altMobileNumber: rhAltMobCheck.formattedStorage, aadhaarNumber: String(d.aadhaarNumber || "").trim(), address: String(d.address || "").trim(), joinDate: String(d.joinDate || "").trim(), endDate: String(d.endDate || "").trim(), rentPaymentMode: d.rentPaymentMode || "Advance", totalFamilyMembers: Math.max(1, Number(d.totalFamilyMembers) || 1), rentAmount: Math.max(0, Number(d.rentAmount) || 0), electricityFixedRate: Math.max(0, Number(d.electricityFixedRate) || 0), pngFixedRate: Math.max(0, Number(d.pngFixedRate) || 0), waterFixedRate: Math.max(0, Number(d.waterFixedRate) || 0), renterPhotoUrl: String(d.renterPhotoUrl || "").trim(), aadhaarFrontUrl: String(d.aadhaarFrontUrl || "").trim(), aadhaarBackUrl: String(d.aadhaarBackUrl || "").trim() };
       delete updatedHistRecord.isLiveSynthetic;
-      const isActiveFlatOccupant = Boolean(flat) && updatedHistRecord.status === "Active" && Boolean(String(flat.renterName || "").trim()) && flat.renterStatus !== "Vacant" && flat.renterStatus !== "Left" && (d.isLiveSynthetic || String(flat.uniqueId || flat.renterId || "").trim() === cleanUid);
+      const isActiveFlatOccupant = Boolean(flat) && String(updatedHistRecord.status || "").trim().toLowerCase() === "active" && Boolean(String(flat.renterName || "").trim()) && flat.renterStatus !== "Vacant" && flat.renterStatus !== "Left" && (d.isLiveSynthetic || String(flat.activeHistoryId || "") === finalRecordId || String(flat.uniqueId || flat.renterId || "").trim() === cleanUid);
       await submitFormDataToAppsScript(buildRenterFormData({ flat: { ...(flat || {}), ...updatedHistRecord, id: flat?.id || updatedHistRecord.flatId, renterStatus: updatedHistRecord.status }, prop, isNewAssignment: false, historyOnly: !isActiveFlatOccupant, recordId: finalRecordId }));
       const existsInHistory = state.workspace.renterHistory.some((h) => h.id === finalRecordId);
       state.workspace = { ...state.workspace, renterHistory: existsInHistory ? state.workspace.renterHistory.map((h) => (h.id === finalRecordId ? updatedHistRecord : h)) : [updatedHistRecord, ...state.workspace.renterHistory] };
@@ -3325,9 +3461,12 @@ document.addEventListener("change", async (e) => {
       if (flat) {
         const d = state.profileDraft;
         const updatedFlat = { ...flat, renterName: d.renterName, mobileNumber: d.mobileNumber, altMobileNumber: d.altMobileNumber, aadhaarNumber: d.aadhaarNumber, address: d.address, rentPaymentMode: d.rentPaymentMode, totalFamilyMembers: d.totalFamilyMembers, familyMembers: d.familyMembers, renterStatus: d.renterStatus, joinDate: d.joinDate, endDate: d.endDate, [urlField]: driveUrl };
-        await submitFormDataToAppsScript(buildRenterFormData({ flat: updatedFlat, prop, isNewAssignment: false }));
+        const uploadActiveHistId = resolveActiveHistoryRecordIdForFlat(state.workspace.renterHistory, updatedFlat, Date.now());
+        const updatedFlatWithStay = { ...updatedFlat, activeHistoryId: uploadActiveHistId };
+        await submitFormDataToAppsScript(buildRenterFormData({ flat: updatedFlatWithStay, prop, isNewAssignment: false, recordId: uploadActiveHistId }));
         await syncRenterDocumentUrlsToFirestore({ flatId: updatedFlat.id, flatName: updatedFlat.flatName, propertyId: updatedFlat.propertyId, uniqueId: updatedFlat.uniqueId || updatedFlat.renterId || "", renterId: updatedFlat.renterId || updatedFlat.uniqueId || "", renterName: updatedFlat.renterName || "", changes: { [urlField]: driveUrl }, driveFileIds: uploaded.fileId ? { [urlField]: uploaded.fileId } : {} }, prop?.name || "");
-        state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => (f.id === flat.id ? updatedFlat : f)) };
+        const nextHistUpload = (state.workspace.renterHistory || []).map((h) => (h && h.id === uploadActiveHistId ? { ...h, [urlField]: driveUrl } : h));
+        state.workspace = { ...state.workspace, flats: state.workspace.flats.map((f) => (f.id === flat.id ? updatedFlatWithStay : f)), renterHistory: nextHistUpload };
         saveWorkspaceSessionCache(state.workspace);
         state.lastSheetSyncMs = Date.now();
         showToast("KYC document uploaded & saved successfully."); renderApp();
@@ -3897,15 +4036,19 @@ aadhaarFrontUrl: matchedReturning.aadhaarFrontUrl || "",
 aadhaarBackUrl: matchedReturning.aadhaarBackUrl || "",
 }
 : baseAssignedFlat;
+const proposedStayId = isAadhaarMatched
+  ? buildUniqueHistoryRecordId(state.workspace.renterHistory, `hist_${flatId}_${cleanedUid}_${nowAssignMs}`, nowAssignMs)
+  : "";
 const scriptRes = await callAppsScript("add_renter", {
 autoGenerateUniqueId: !isAadhaarMatched,
 allowExistingUniqueId: isAadhaarMatched,
 isReactivation: isAadhaarMatched,
+activeHistoryId: proposedStayId,
 uniqueId: cleanedUid,
 aadhaarNumber: formattedAadhaar,
 propertyName: prop?.name || "",
 archivedHistory: archived,
-flat: draftFlat,
+flat: proposedStayId ? { ...draftFlat, activeHistoryId: proposedStayId } : draftFlat,
 });
 if (!scriptRes.ok) {
 throw new Error(scriptRes.error || "Failed to save renter. Please try again.");
@@ -3915,10 +4058,14 @@ const assignedUid = normalizeUniqueId(rawReturnedUid) || String(rawReturnedUid |
 if (!assignedUid) {
 throw new Error("Unable to generate a Unique ID. Please try again.");
 }
+const newActiveHistoryId = isAadhaarMatched
+  ? proposedStayId || buildUniqueHistoryRecordId(state.workspace.renterHistory, `hist_${flatId}_${assignedUid}_${nowAssignMs}`, nowAssignMs)
+  : buildUniqueHistoryRecordId(state.workspace.renterHistory, `hist_${flatId}_${assignedUid}`, nowAssignMs);
 const updatedFlat = {
 ...draftFlat,
 uniqueId: assignedUid,
 renterId: assignedUid,
+activeHistoryId: newActiveHistoryId,
 };
 const initRentSchedule = recordForwardRentChange([], updatedFlat, rentParsed.value, updatedFlat.joinDate || getISTDateString(), nowAssignMs);
 updatedFlat.rentHistory = initRentSchedule;
@@ -3932,9 +4079,6 @@ water: updatedFlat.waterFixedRate,
 },
 true
 );
-const newActiveHistoryId = isAadhaarMatched
-? `hist_${flatId}_${assignedUid}_${nowAssignMs}`
-: `hist_${flatId}_${assignedUid}`;
 const newActiveHistoryEntry = {
 id: newActiveHistoryId,
 propertyId: updatedFlat.propertyId || prop?.id || "",
@@ -3943,6 +4087,8 @@ flatId: updatedFlat.id,
 flatName: updatedFlat.flatName || "",
 uniqueId: assignedUid,
 renterId: assignedUid,
+assignedAtMs: nowAssignMs,
+createdAtMs: nowAssignMs,
 renterName: updatedFlat.renterName,
 status: "Active",
 shiftText: "",

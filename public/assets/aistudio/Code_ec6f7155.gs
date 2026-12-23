@@ -1359,8 +1359,8 @@ function handleFormDataSubmission_(fields, files) {
       }
       if (
         candidateUid &&
-        (String(fields.syncAadhaarByUniqueId || "").toLowerCase() === "true" ||
-          Boolean(formattedIncomingAadhaar))
+        String(fields.syncAadhaarByUniqueId || "").toLowerCase() === "true" &&
+        String(fields.historyOnly || "").toLowerCase() !== "true"
       ) {
         syncAadhaarAcrossSheetsForUniqueId_(
           candidateUid,
@@ -1809,9 +1809,10 @@ function handleWriteActionLocked_(action, body) {
         renterFlat.propertyName = String(body.propertyName);
       }
       renterFlat = preserveFlatMeterReadingsOnSave_(renterFlat);
-      saveFlatBundle_(renterFlat);
+      var explicitAddHistId = String(body.activeHistoryId || body.historyRecordId || (body.flat && body.flat.activeHistoryId) || "").trim();
+      saveFlatBundle_(renterFlat, explicitAddHistId);
       recordUsedUniqueId_(candidateUniqueId, renterFlat, renterFlat.propertyName || "");
-      if (addRenterAadhaar) {
+      if (addRenterAadhaar && !allowReturning) {
         syncAadhaarAcrossSheetsForUniqueId_(
           candidateUniqueId,
           addRenterAadhaar,
@@ -1850,20 +1851,12 @@ function handleWriteActionLocked_(action, body) {
         if (body.propertyName && !flatObj.propertyName) {
           flatObj.propertyName = String(body.propertyName);
         }
-        saveFlatBundle_(flatObj);
+        var explicitSaveHistId = String(body.activeHistoryId || body.historyRecordId || (body.flat && body.flat.activeHistoryId) || "").trim();
+        saveFlatBundle_(flatObj, explicitSaveHistId);
         var flatUid = normalizeUniqueId_(flatObj.uniqueId || flatObj.renterId);
         if (flatUid && String(flatObj.renterName || "").trim()) {
           flatObj.aadhaarNumber = formatAadhaarNumber_(flatObj.aadhaarNumber || "");
           recordUsedUniqueId_(flatUid, flatObj, flatObj.propertyName || "");
-          if (flatObj.aadhaarNumber) {
-            syncAadhaarAcrossSheetsForUniqueId_(
-              flatUid,
-              flatObj.aadhaarNumber,
-              flatObj.renterName || "",
-              flatObj.propertyName || "",
-              flatObj.flatName || ""
-            );
-          }
         }
       }
       if (body.property && typeof body.property === "object") {
@@ -2102,6 +2095,10 @@ function handleWriteActionLocked_(action, body) {
 
     case "approve_utr_payment": {
       return approveUtrPaymentLocked_(body);
+    }
+
+    case "revert_utr_payment": {
+      return revertUtrPaymentLocked_(body);
     }
 
     case "reject_utr_payment": {
@@ -3402,12 +3399,12 @@ function readFlats_() {
   return list;
 }
 
-function saveFlatBundle_(flat) {
+function saveFlatBundle_(flat, explicitHistId) {
   upsertRowDynamic_(SHEET_NAMES.FLAT, "ID", flat.id, flatToFields_(flat));
   if (Array.isArray(flat.familyMembers)) {
     syncFamilyMembers_(flat.id, flat.familyMembers);
   }
-  syncRenterHistoryFromFlat_(flat);
+  syncRenterHistoryFromFlat_(flat, explicitHistId);
 }
 
 function billToFields_(b) {
@@ -4228,12 +4225,13 @@ function syncAadhaarAcrossSheetsForUniqueId_(uniqueId, rawAadhaar, renterName, p
   if (flatName) usedFields.Flat_Name = String(flatName);
   upsertRowDynamic_(SHEET_NAMES.USED_UNIQUE_IDS, "Unique ID", cleanUid, usedFields);
 
-  // 2. Sync Aadhaar_Number across all rows in Renter sheet sharing this permanent Unique ID
+  // 2. Sync Aadhaar_Number ONLY onto Active rows sharing this Unique ID (never overwrite archived Left/Shifted stays)
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var renterSheet = ss.getSheetByName(SHEET_NAMES.RENTER);
   if (renterSheet && renterSheet.getLastRow() >= 2) {
     var headers = readHeaders_(renterSheet);
     var uidColIdx = findHeaderIndex_(headers, "Unique ID");
+    var statusColIdx = findHeaderIndex_(headers, "Status");
     var aadhaarColIdx = findHeaderIndex_(headers, "Aadhaar_Number");
     var updColIdx = findHeaderIndex_(headers, "Updated_At");
     if (uidColIdx !== -1 && aadhaarColIdx !== -1) {
@@ -4242,6 +4240,8 @@ function syncAadhaarAcrossSheetsForUniqueId_(uniqueId, rawAadhaar, renterName, p
       var nowTs = istIsoTimestamp_();
       for (var r = 0; r < values.length; r++) {
         if (isRowEmpty_(values[r])) continue;
+        var rowSt = statusColIdx !== -1 ? String(values[r][statusColIdx] || "").trim().toLowerCase() : "active";
+        if (rowSt === "left" || rowSt === "shifted") continue;
         if (normalizeUniqueId_(values[r][uidColIdx]) === cleanUid) {
           renterSheet.getRange(r + 2, aadhaarColIdx + 1).setValue(formatted);
           if (updColIdx !== -1) {
@@ -4366,11 +4366,55 @@ function recordUsedUniqueId_(uniqueId, flat, propertyName) {
   upsertRowDynamic_(SHEET_NAMES.USED_UNIQUE_IDS, "Unique ID", clean, fields);
 }
 
-function syncRenterHistoryFromFlat_(flat) {
+function resolveHistoryRowIdForActiveFlat_(flat, uid, explicitHistId) {
+  var cleanExplicit = String(explicitHistId || (flat && (flat.activeHistoryId || flat.historyRecordId)) || "").trim();
+  if (cleanExplicit && cleanExplicit.indexOf("live_") !== 0 && cleanExplicit.indexOf("active_") !== 0) {
+    return cleanExplicit;
+  }
+  var defaultId = "hist_" + flat.id + "_" + uid;
+  var existingRows = [];
+  try {
+    existingRows = readRenterHistory_();
+  } catch (e) {
+    existingRows = [];
+  }
+  var existingIdSet = {};
+  var defaultRowStatus = "";
+  var matchingActiveId = "";
+  for (var i = 0; i < existingRows.length; i++) {
+    var rec = existingRows[i];
+    if (!rec) continue;
+    var rId = String(rec.id || "").trim();
+    if (rId) existingIdSet[rId] = true;
+    var rStatus = String(rec.status || "").trim().toLowerCase();
+    if (rId === defaultId) defaultRowStatus = rStatus;
+    var rUid = normalizeUniqueId_(rec.uniqueId || rec.renterId) || String(rec.uniqueId || rec.renterId || "").trim();
+    var targetUid = normalizeUniqueId_(uid) || String(uid || "").trim();
+    if (
+      String(rec.flatId || "") === String(flat.id || "") &&
+      rStatus === "active" &&
+      targetUid &&
+      rUid === targetUid
+    ) {
+      matchingActiveId = rId;
+    }
+  }
+  if (matchingActiveId) return matchingActiveId;
+  if (!existingIdSet[defaultId] || defaultRowStatus === "active") return defaultId;
+  // Never overwrite an older Left/Shifted stay row that already uses hist_<flatId>_<uid>
+  var candidate = defaultId + "_" + Date.now();
+  var suffix = 1;
+  while (existingIdSet[candidate]) {
+    candidate = defaultId + "_" + Date.now() + "_" + (suffix++);
+  }
+  return candidate;
+}
+
+function syncRenterHistoryFromFlat_(flat, explicitHistId) {
   var uid = String((flat && (flat.uniqueId || flat.renterId)) || "").trim();
   if (!flat || !uid || !String(flat.renterName || "").trim()) return;
-  var histId = "hist_" + flat.id + "_" + uid;
   var statusVal = String(flat.renterStatus || flat.status || "Active").trim() || "Active";
+  var histId = resolveHistoryRowIdForActiveFlat_(flat, uid, explicitHistId);
   var record = {
     id: histId,
     renterId: uid,
@@ -4454,11 +4498,15 @@ function saveRenterLeaveReasonLocked_(body) {
   var idColIdx = findHeaderIndex_(headers, "ID");
   var uidColIdx = findHeaderIndex_(headers, "Unique ID");
   var flatColIdx = findHeaderIndex_(headers, "Flat_ID");
+  var statusColIdx = findHeaderIndex_(headers, "Status");
   var reasonColIdx = findHeaderIndex_(headers, "Leave_Reason");
   var updatedAtColIdx = findHeaderIndex_(headers, "Updated_At");
   var lastRow = renterSheet.getLastRow();
   var totalCols = headers.length;
   var updatedRows = 0;
+  var isLiveSyntheticReq =
+    recordId.indexOf("live_") === 0 || recordId.indexOf("active_") === 0;
+  var exactIdOnly = Boolean(src.exactIdOnly === true || (recordId && !isLiveSyntheticReq));
 
   if (lastRow >= 2 && totalCols > 0 && reasonColIdx !== -1) {
     var allRows = renterSheet.getRange(2, 1, lastRow - 1, totalCols).getValues();
@@ -4469,13 +4517,17 @@ function saveRenterLeaveReasonLocked_(body) {
       var rowUidRaw = uidColIdx !== -1 ? String(row[uidColIdx] || "").trim() : "";
       var rowUid = normalizeUniqueId_(rowUidRaw) || rowUidRaw;
       var rowFlatId = flatColIdx !== -1 ? String(row[flatColIdx] || "").trim() : "";
+      var rowStatusLower = statusColIdx !== -1 ? String(row[statusColIdx] || "").trim().toLowerCase() : "active";
 
+      // Strict stay isolation: when targeting a concrete stay ID, NEVER touch any other stay sharing the same Unique ID
       var matchesById = Boolean(recordId && rowId && rowId === recordId);
       var matchesByUidAndFlat = Boolean(
+        !exactIdOnly &&
         normUid &&
         rowUid &&
         rowUid.toUpperCase() === normUid.toUpperCase() &&
-        (!flatId || !rowFlatId || rowFlatId === flatId)
+        (!flatId || !rowFlatId || rowFlatId === flatId) &&
+        (!isLiveSyntheticReq || rowStatusLower === "active")
       );
 
       if (matchesById || matchesByUidAndFlat) {
@@ -4520,7 +4572,9 @@ function saveRenterLeaveReasonLocked_(body) {
     updatedRows = 1;
   }
 
-  if (flatId) {
+  var targetStatusLower = String(src.targetStatus || recObj.status || "").trim().toLowerCase();
+  var canTouchFlat = Boolean(flatId && (isLiveSyntheticReq || src.updateFlat === true || targetStatusLower === "active"));
+  if (canTouchFlat) {
     var flatSheet = getOrCreateSheet_(SHEET_NAMES.FLAT);
     ensureSheetColumnsByHeader_(flatSheet, SHEET_HEADERS.Flat || []);
     var flatHeaders = getFixedWritableHeaders_(flatSheet, SHEET_NAMES.FLAT);
@@ -6109,16 +6163,52 @@ function findTargetBillForUtrRow_(utr) {
   return renterBills[0];
 }
 
+function findInstallmentRowById_(instId) {
+  var cleanId = String(instId || "").trim();
+  if (!cleanId) return null;
+  var rows = readRawSheetMaps_(SHEET_NAMES.BILL_INSTALLMENTS);
+  for (var i = 0; i < rows.length; i++) {
+    var n = rows[i].norm || {};
+    var id = asString_(pickVal_(n, ["ID", "id"]));
+    if (id === cleanId) {
+      return {
+        id: id,
+        billId: asString_(pickVal_(n, ["Bill_ID", "billId"])),
+        flatId: asString_(pickVal_(n, ["Flat_ID", "flatId"])),
+        amount: asNumber_(pickVal_(n, ["Amount", "amount"]), 0),
+        mode: asString_(pickVal_(n, ["Mode", "mode"]), "UPI"),
+        date: asDateString_(pickVal_(n, ["Date", "date"])),
+        note: asString_(pickVal_(n, ["Note", "note"])),
+      };
+    }
+  }
+  return null;
+}
+
 function approveUtrPaymentLocked_(body) {
   var approveId = String(body.paymentId || body.id || "").trim();
   if (!approveId) return { ok: false, error: "Missing paymentId." };
 
+  var instId = "inst_utr_" + approveId;
   var existingUtr = findUtrPaymentById_(approveId);
-  if (existingUtr && normUtrText_(existingUtr.status) === "approved") {
+  var existingInst = findInstallmentRowById_(instId);
+  var forceReapply = body.forceReapply === true || String(body.forceReapply || "").toLowerCase() === "true";
+  if (existingInst) {
     return {
       ok: true,
       alreadyApproved: true,
       id: approveId,
+      targetBillId: String(existingInst.billId || (existingUtr && existingUtr.targetBillId) || ""),
+      data: readUtrPayments_(),
+      updatedBill: null,
+    };
+  }
+  if (existingUtr && normUtrText_(existingUtr.status) === "approved" && !forceReapply) {
+    return {
+      ok: true,
+      alreadyApproved: true,
+      id: approveId,
+      targetBillId: String(existingUtr.targetBillId || ""),
       data: readUtrPayments_(),
       updatedBill: null,
     };
@@ -6127,12 +6217,13 @@ function approveUtrPaymentLocked_(body) {
   var utrContext = {
     id: approveId,
     amount: Number((existingUtr && existingUtr.amount) || body.amount || 0),
+    paymentMode: String((existingUtr && existingUtr.paymentMode) || body.paymentMode || "UPI").trim(),
     renterName: (existingUtr && existingUtr.renterName) || body.renterName || "",
     propertyName: (existingUtr && existingUtr.propertyName) || body.propertyName || "",
     flatName: (existingUtr && existingUtr.flatName) || body.flatName || "",
     uniqueId: (existingUtr && existingUtr.uniqueId) || body.uniqueId || "",
     billingMonth: (existingUtr && existingUtr.billingMonth) || body.billingMonth || "",
-    receiptId: (existingUtr && existingUtr.receiptId) || body.receiptId || body.billId || "",
+    receiptId: (existingUtr && existingUtr.receiptId) || body.appliedBillId || body.targetBillId || body.receiptId || body.billId || "",
     paymentDate: (existingUtr && existingUtr.paymentDate) || body.paymentDate || istDateString_(),
     utrNumber: (existingUtr && existingUtr.utrNumber) || body.utrNumber || "",
   };
@@ -6145,36 +6236,38 @@ function approveUtrPaymentLocked_(body) {
   if (targetBill) {
     var approvedAmount = Math.max(0, Number(utrContext.amount || 0));
     var prevPaid = Math.max(0, Number(targetBill.totalAmountPaid || 0));
-    var prevDue = Math.max(0, Number(targetBill.closingBalance !== undefined ? targetBill.closingBalance : (Number(targetBill.grandTotalBilled || 0) - prevPaid)));
+    var grandTotal = Math.round(Number(targetBill.grandTotalBilled || 0) * 100) / 100;
     var newPaid = Math.round((prevPaid + approvedAmount) * 100) / 100;
-    var newDue = Math.max(0, Math.round((prevDue - approvedAmount) * 100) / 100);
-    var newStatus = newDue <= 0 ? "Paid" : "Partially Paid";
+    var newDue = Math.round((grandTotal - newPaid) * 100) / 100;
+    var newStatus = newDue <= 0 ? "Paid" : newPaid > 0 ? "Partially Paid" : "Due";
     var payDate = String(utrContext.paymentDate || targetBill.paymentDate || istDateString_()).trim();
+    var modeNorm = normUtrText_(utrContext.paymentMode);
+    var instMode = modeNorm === "cash" ? "Cash" : (modeNorm.indexOf("bank") !== -1 ? "Bank Transfer (UTR)" : "UPI (UTR)");
 
     upsertRowDynamic_(SHEET_NAMES.BILLS, "ID", targetBill.id, {
       ID: targetBill.id,
       Amount_Paid: newPaid,
       Closing_Balance: newDue,
       Status: newStatus,
-      Payment_Mode: targetBill.paymentMode || "UPI",
+      Payment_Mode: utrContext.paymentMode || targetBill.paymentMode || "UPI",
       Payment_Date: payDate,
       Updated_At: nowIso,
     });
 
     if (approvedAmount > 0) {
-      var instId = "inst_utr_" + approveId;
       upsertRowDynamic_(SHEET_NAMES.BILL_INSTALLMENTS, "ID", instId, {
         ID: instId,
         Bill_ID: targetBill.id,
         Flat_ID: String(targetBill.flatId || ""),
         Amount: approvedAmount,
-        Mode: "UPI (UTR)",
+        Mode: instMode,
         Date: payDate,
         Note: "UTR " + (utrContext.utrNumber || approveId) + " Approved",
         Updated_At: nowIso,
       });
     }
 
+    SpreadsheetApp.flush();
     var refreshedBills = readBills_();
     for (var rb = 0; rb < refreshedBills.length; rb++) {
       if (String(refreshedBills[rb].id || "") === String(targetBill.id || "")) {
@@ -6194,11 +6287,111 @@ function approveUtrPaymentLocked_(body) {
     Updated_At: nowIso,
   });
 
+  SpreadsheetApp.flush();
   return {
     ok: true,
     id: approveId,
     targetBillId: targetBill ? String(targetBill.id || "") : "",
     updatedBill: updatedBillObj,
+    data: readUtrPayments_(),
+  };
+}
+
+function revertUtrPaymentLocked_(body) {
+  var revertId = String(body.paymentId || body.id || "").trim();
+  if (!revertId) return { ok: false, error: "Missing paymentId." };
+  if (body.role && normUtrText_(body.role) !== "admin") {
+    return { ok: false, error: "Only Admin can revert an approved UTR payment." };
+  }
+
+  var existingUtr = findUtrPaymentById_(revertId);
+  var instId = "inst_utr_" + revertId;
+  var existingInst = findInstallmentRowById_(instId);
+  var nowIso = istIsoTimestamp_();
+
+  var targetBillId = String(
+    (existingInst && existingInst.billId) ||
+    body.appliedBillId ||
+    body.targetBillId ||
+    (existingUtr && (existingUtr.targetBillId || existingUtr.receiptId)) ||
+    body.receiptId ||
+    body.billId ||
+    ""
+  ).trim();
+
+  var shouldRevertBill = Boolean(existingInst || (existingUtr && normUtrText_(existingUtr.status) === "approved"));
+  var revertedBillObj = null;
+
+  if (existingInst) {
+    deleteRowsByColumnValue_(SHEET_NAMES.BILL_INSTALLMENTS, "ID", instId);
+  }
+
+  if (shouldRevertBill && targetBillId) {
+    SpreadsheetApp.flush();
+    var allBills = readBills_();
+    var targetBill = null;
+    for (var i = 0; i < allBills.length; i++) {
+      if (String(allBills[i].id || "").trim() === targetBillId) {
+        targetBill = allBills[i];
+        break;
+      }
+    }
+    if (targetBill) {
+      var revertAmount = Math.max(
+        0,
+        Number(
+          (existingInst && existingInst.amount) ||
+          body.appliedAmount ||
+          (existingUtr && existingUtr.amount) ||
+          0
+        )
+      );
+      var prevPaid = Math.max(0, Number(targetBill.totalAmountPaid || 0));
+      var grandTotal = Math.round(Number(targetBill.grandTotalBilled || 0) * 100) / 100;
+      var newPaid = Math.max(0, Math.round((prevPaid - revertAmount) * 100) / 100);
+      var newDue = Math.round((grandTotal - newPaid) * 100) / 100;
+      var newStatus = newDue <= 0 ? "Paid" : newPaid > 0 ? "Partially Paid" : "Due";
+      var remainingInsts = Array.isArray(targetBill.installments) ? targetBill.installments : [];
+      var lastInst = remainingInsts.length > 0 ? remainingInsts[remainingInsts.length - 1] : null;
+      var nextMode = lastInst ? String(lastInst.mode || targetBill.paymentMode || "").trim() : (newPaid <= 0 ? "" : String(targetBill.paymentMode || "").trim());
+      var nextDate = lastInst ? String(lastInst.date || targetBill.paymentDate || "").trim() : (newPaid <= 0 ? "" : String(targetBill.paymentDate || "").trim());
+
+      upsertRowDynamic_(SHEET_NAMES.BILLS, "ID", targetBill.id, {
+        ID: targetBill.id,
+        Amount_Paid: newPaid,
+        Closing_Balance: newDue,
+        Status: newStatus,
+        Payment_Mode: nextMode,
+        Payment_Date: nextDate,
+        Updated_At: nowIso,
+      });
+
+      SpreadsheetApp.flush();
+      var refreshedBills = readBills_();
+      for (var rb = 0; rb < refreshedBills.length; rb++) {
+        if (String(refreshedBills[rb].id || "") === String(targetBill.id || "")) {
+          revertedBillObj = refreshedBills[rb];
+          break;
+        }
+      }
+    }
+  }
+
+  upsertRowDynamic_(SHEET_NAMES.UTR_PAYMENTS, "Payment_ID", revertId, {
+    Payment_ID: revertId,
+    Status: "Pending",
+    Target_Bill_ID: "",
+    Verified_By: "",
+    Verified_At: "",
+    Updated_At: nowIso,
+  });
+
+  SpreadsheetApp.flush();
+  return {
+    ok: true,
+    id: revertId,
+    revertedBillId: revertedBillObj ? String(revertedBillObj.id || "") : "",
+    revertedBill: revertedBillObj,
     data: readUtrPayments_(),
   };
 }
