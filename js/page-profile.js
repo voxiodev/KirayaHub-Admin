@@ -1032,22 +1032,25 @@ function renderInlineProfileSection() {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <div class="flex items-center justify-between gap-2 mb-1.5">
-              <label for="kh-prof-pass1" class="block text-xs font-semibold text-slate-300">New Password</label>
+              <label for="kh-prof-pass1" class="kh-prof-important-label inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                <span>New Password <span class="kh-prof-req-star" aria-hidden="true">*</span></span>
+              </label>
               <span id="kh-prof-pass-count" class="text-[11px] font-mono text-slate-400">0/20</span>
             </div>
             <div class="relative">
-              <input id="kh-prof-pass1" data-testid="profile-pass1-input" type="password" minlength="6" maxlength="20" required autocomplete="new-password" placeholder="6–20 characters" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 pl-3.5 pr-11 text-sm text-white outline-none focus:border-[#007BFF]" />
+              <input id="kh-prof-pass1" data-testid="profile-pass1-input" type="password" minlength="6" maxlength="20" required aria-required="true" autocomplete="new-password" placeholder="6–20 characters" class="kh-prof-important-input w-full h-11 rounded-xl border border-amber-400/70 bg-slate-950 pl-3.5 pr-11 text-sm text-white outline-none focus:border-amber-400" />
               <button type="button" id="kh-prof-pass1-eye" data-toggle-pass-vis="kh-prof-pass1" data-testid="profile-pass1-eye-btn" aria-label="Show password" aria-pressed="false" class="kh-prof-pass-eye-btn absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition cursor-pointer">
                 ${iconHtml("eye", "h-4 w-4")}
               </button>
             </div>
-            <p class="mt-1 text-[11px] text-slate-400">Must be between 6 and 20 characters.</p>
             <p id="kh-prof-pass-length-err" data-testid="profile-pass-length-error" class="hidden mt-1 text-xs font-semibold text-rose-400" role="alert"></p>
           </div>
           <div>
-            <label for="kh-prof-pass2" class="block text-xs font-semibold text-slate-300 mb-1.5">Confirm New Password</label>
+            <label for="kh-prof-pass2" class="kh-prof-important-label flex items-center justify-between gap-2 text-xs font-semibold text-slate-300 mb-1.5">
+              <span>Confirm New Password <span class="kh-prof-req-star" aria-hidden="true">*</span></span>
+            </label>
             <div class="relative">
-              <input id="kh-prof-pass2" data-testid="profile-pass2-input" type="password" minlength="6" maxlength="20" required autocomplete="new-password" placeholder="Re-enter new password" class="w-full h-11 rounded-xl border border-white/15 bg-slate-950 pl-3.5 pr-11 text-sm text-white outline-none focus:border-[#007BFF]" />
+              <input id="kh-prof-pass2" data-testid="profile-pass2-input" type="password" minlength="6" maxlength="20" required aria-required="true" autocomplete="new-password" placeholder="Re-enter new password" class="kh-prof-important-input w-full h-11 rounded-xl border border-amber-400/70 bg-slate-950 pl-3.5 pr-11 text-sm text-white outline-none focus:border-amber-400" />
               <button type="button" id="kh-prof-pass2-eye" data-toggle-pass-vis="kh-prof-pass2" data-testid="profile-pass2-eye-btn" aria-label="Show password" aria-pressed="false" class="kh-prof-pass-eye-btn absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition cursor-pointer">
                 ${iconHtml("eye", "h-4 w-4")}
               </button>
@@ -1199,15 +1202,15 @@ function renderEditUserModal() {
             </div>
             <div>
               <label for="kh-eu-name" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Full Name</label>
-              <input id="kh-eu-name" data-testid="edit-user-name" type="text" value="${esc(eu.name || "")}" placeholder="Full Name" class="w-full h-10 rounded-xl border px-3 text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
+              <input id="kh-eu-name" data-testid="edit-user-name" type="text" readonly aria-readonly="true" value="${esc(eu.name || "")}" placeholder="Full Name" class="w-full h-10 rounded-xl border px-3 text-sm outline-none cursor-not-allowed ${isLight ? "border-slate-300 bg-slate-100 text-slate-600" : "border-white/20 bg-slate-950/70 text-slate-400"}" />
             </div>
             <div>
               <label for="kh-eu-email" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Email ID</label>
-              <input id="kh-eu-email" data-testid="edit-user-email" type="text" inputmode="email" value="${esc(eu.email || "")}" placeholder="e.g. 115 or user@example.com" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
+              <input id="kh-eu-email" data-testid="edit-user-email" type="text" inputmode="email" readonly aria-readonly="true" value="${esc(eu.email || "")}" placeholder="e.g. 115 or user@example.com" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none cursor-not-allowed ${isLight ? "border-slate-300 bg-slate-100 text-slate-600" : "border-white/20 bg-slate-950/70 text-slate-400"}" />
             </div>
             <div>
               <label for="kh-eu-password" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Password</label>
-              <input id="kh-eu-password" data-testid="edit-user-password" type="text" value="${esc(eu.password || "")}" placeholder="Min 6 characters" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none focus:border-[#007BFF] ${isLight ? "border-slate-300 bg-white text-slate-900" : "border-white/20 bg-slate-950 text-white"}" />
+              <input id="kh-eu-password" data-testid="edit-user-password" type="text" readonly aria-readonly="true" value="${esc(eu.password || "")}" placeholder="Min 6 characters" class="w-full h-10 rounded-xl border px-3 font-mono text-sm outline-none cursor-not-allowed ${isLight ? "border-slate-300 bg-slate-100 text-slate-600" : "border-white/20 bg-slate-950/70 text-slate-400"}" />
             </div>
             <div>
               <label for="kh-eu-uniqueid" class="block text-xs font-bold mb-1 ${isLight ? "text-slate-700" : "text-slate-300"}">Unique ID</label>

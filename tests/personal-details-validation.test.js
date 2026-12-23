@@ -274,7 +274,7 @@ test("shouldRequireEmailOtpForPersonalDetails skips OTP when email is unchanged 
   assert.equal(shouldRequireEmailOtpForPersonalDetails("", "owner@gmail.com"), true);
 });
 
-test("Edit User ID modal allows manual editing of Email ID (#kh-eu-email) and Password (#kh-eu-password) without username", () => {
+test("Edit User ID modal renders Full Name (#kh-eu-name), Email ID (#kh-eu-email), and Password (#kh-eu-password) as read-only without username", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
   const bootstrapCode = fs.readFileSync(path.join(__dirname, "..", "js", "app-bootstrap.js"), "utf8");
   const ctx = vm.createContext({
@@ -307,10 +307,9 @@ test("Edit User ID modal allows manual editing of Email ID (#kh-eu-email) and Pa
   });
   vm.runInContext(code, ctx);
   const modalHtml = ctx.renderEditUserModal();
-  assert.match(modalHtml, /<input id="kh-eu-email"[^>]*type="text"[^>]*inputmode="email"/);
-  assert.doesNotMatch(modalHtml, /<input id="kh-eu-email"[^>]*\breadonly\b/);
-  assert.match(modalHtml, /<input id="kh-eu-password"[^>]*value="9876543210"/);
-  assert.doesNotMatch(modalHtml, /<input id="kh-eu-password"[^>]*\breadonly\b/);
+  assert.match(modalHtml, /<input id="kh-eu-name"[^>]*\breadonly\b[^>]*aria-readonly="true"/);
+  assert.match(modalHtml, /<input id="kh-eu-email"[^>]*type="text"[^>]*inputmode="email"[^>]*\breadonly\b[^>]*aria-readonly="true"/);
+  assert.match(modalHtml, /<input id="kh-eu-password"[^>]*\breadonly\b[^>]*aria-readonly="true"[^>]*value="9876543210"/);
   assert.match(bootstrapCode, /document\.getElementById\("kh-eu-email"\)\?\.value/);
   assert.match(bootstrapCode, /document\.getElementById\("kh-eu-password"\)\?\.value/);
 });
@@ -451,7 +450,7 @@ test("Change Password fields render eye toggle buttons and toggle between passwo
   assert.match(btn2.innerHTML, /data-icon="eye-off"/);
 });
 
-test("renderEditUserModal removes Username input while keeping User ID, Role, Full Name, editable Email ID, and Password", () => {
+test("renderEditUserModal removes Username input while keeping User ID, Role, and read-only Full Name, Email ID, and Password", () => {
   const code = fs.readFileSync(path.join(__dirname, "..", "js", "page-profile.js"), "utf8");
   const ctx = vm.createContext({
     window: {},
