@@ -410,3 +410,103 @@ test("Apps Script and client services enforce exact stay ID isolation for return
   assert.match(bootSrc, /activeHistoryId: proposedStayId/);
   assert.match(bootSrc, /resolveActiveHistoryRecordIdForFlat\(state\.workspace\.renterHistory/);
 });
+
+test("returning tenant with same Unique ID after Left displays Reactive badge while Left, fresh Active, and Shifted stay unchanged", () => {
+  const ctx = loadUtilsAndPageFlat();
+  const prop = { id: "prop_1", name: "Main Building" };
+  const flat = {
+    id: "flat_1",
+    propertyId: "prop_1",
+    flatName: "Flat 101",
+    renterStatus: "Active",
+    uniqueId: "105",
+    renterId: "105",
+    renterName: "Rahul",
+    joinDate: "2026-10-01",
+    activeHistoryId: "hist_stay_2",
+  };
+  const history = [
+    {
+      id: "hist_stay_2",
+      flatId: "flat_1",
+      propertyId: "prop_1",
+      uniqueId: "105",
+      renterId: "105",
+      renterName: "Rahul",
+      status: "Active",
+      joinDate: "2026-10-01",
+      endDate: "",
+      assignedAtMs: 1790812800000,
+    },
+    {
+      id: "hist_stay_1",
+      flatId: "flat_1",
+      propertyId: "prop_1",
+      uniqueId: "105",
+      renterId: "105",
+      renterName: "Rahul",
+      status: "Left",
+      joinDate: "2025-01-01",
+      endDate: "2025-12-31",
+      assignedAtMs: 1735689600000,
+    },
+    {
+      id: "hist_fresh",
+      flatId: "flat_2",
+      propertyId: "prop_1",
+      uniqueId: "202",
+      renterId: "202",
+      renterName: "Suman",
+      status: "Active",
+      joinDate: "2026-02-01",
+      assignedAtMs: 1769904000000,
+    },
+    {
+      id: "hist_shifted_old",
+      flatId: "flat_3",
+      propertyId: "prop_1",
+      uniqueId: "303",
+      renterId: "303",
+      renterName: "Karan",
+      status: "Shifted",
+      joinDate: "2025-01-01",
+      endDate: "2026-01-10",
+      assignedAtMs: 1735689600000,
+    },
+    {
+      id: "hist_shifted_new",
+      flatId: "flat_4",
+      propertyId: "prop_1",
+      uniqueId: "303",
+      renterId: "303",
+      renterName: "Karan",
+      status: "Active",
+      joinDate: "2026-01-10",
+      assignedAtMs: 1768003200000,
+    },
+  ];
+
+  // Without reactivatedFromHistoryId (simulating reload from Sheets)
+  assert.equal(ctx.isReturningReactivatedRenterRecord(history[0], history), true);
+  // Old LEFT stay must stay false
+  assert.equal(ctx.isReturningReactivatedRenterRecord(history[1], history), false);
+  // Fresh Active tenant must stay false
+  assert.equal(ctx.isReturningReactivatedRenterRecord(history[2], history), false);
+  // Shifted tenant's new Active stay must stay false
+  assert.equal(ctx.isReturningReactivatedRenterRecord(history[4], history), false);
+  // With explicit reactivatedFromHistoryId
+  assert.equal(ctx.isReturningReactivatedRenterRecord({ id: "h_new", status: "Active", reactivatedFromHistoryId: "h_old" }, []), true);
+
+  // Verify rendered HTML badges in Renter History tab
+  ctx.state.workspace.properties = [prop];
+  ctx.state.workspace.flats = [flat];
+  ctx.state.workspace.bills = [];
+  ctx.state.workspace.renterHistory = history;
+  const html = ctx.renderTabRenterHistory(prop, flat);
+  const badge2 = html.match(/data-testid="rh-status-badge-hist_stay_2"[^>]*>([^<]+)</)?.[1];
+  const badge1 = html.match(/data-testid="rh-status-badge-hist_stay_1"[^>]*>([^<]+)</)?.[1];
+  assert.equal(badge2, "Reactive");
+  assert.equal(badge1, "Left");
+  assert.match(html, /kh-rh-reactive-badge/);
+});
+

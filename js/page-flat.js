@@ -2210,6 +2210,10 @@ function renderTabRenterHistory(property, flat) {
               const expanded = state.rhExpandedId === prof.id;
               const isActive = prof.status === "Active";
               const isShiftedOut = prof.status === "Shifted";
+              const isReactive =
+                isActive &&
+                typeof isReturningReactivatedRenterRecord === "function" &&
+                isReturningReactivatedRenterRecord(prof, state.workspace.renterHistory);
               const shiftedToLabel = String(prof.shiftedToFlatName || "").trim();
               const shiftedFromLabel = String(prof.shiftedFromFlatName || "").trim();
               const presentFlatLabel = formatShiftFlatLabel(prof.propertyName || property?.name || "", prof.flatName || flat.flatName || "");
@@ -2222,12 +2226,16 @@ function renderTabRenterHistory(property, flat) {
                       : isActive && shiftedFromLabel
                       ? `Shifted from ${shiftedFromLabel} -> Present: ${presentFlatLabel}`
                       : "");
-              const badgeClass = isActive
-                ? "bg-emerald-500/25 text-emerald-200 border border-emerald-400/40"
+              const badgeClass = isReactive
+                ? "kh-rh-reactive-badge bg-amber-500/25 text-amber-200 border border-amber-400/45"
+                : isActive
+                ? "kh-rh-active-badge bg-emerald-500/25 text-emerald-200 border border-emerald-400/40"
                 : isShiftedOut
                 ? "kh-rh-shifted-badge bg-gradient-to-r from-rose-500/25 to-orange-500/25 text-orange-200 border border-orange-400/50"
-                : "bg-slate-600/40 text-slate-200 border border-white/20";
-              const badgeText = isActive
+                : "kh-rh-left-badge bg-rose-500/25 text-rose-200 border border-rose-400/45";
+              const badgeText = isReactive
+                ? "Reactive"
+                : isActive
                 ? "Active"
                 : isShiftedOut
                 ? "Shifted"

@@ -813,6 +813,34 @@ function buildUniqueHistoryRecordId(existingHistory, baseId, nowMs = Date.now())
   return candidate;
 }
 
+function isReturningReactivatedRenterRecord(record, allHistory = []) {
+  if (!record || String(record.status || "").trim().toLowerCase() !== "active") return false;
+  if (String(record.reactivatedFromHistoryId || "").trim()) return true;
+  const uid = String(resolveRenterRecordUniqueId(record) || "").trim().toLowerCase();
+  if (!uid) return false;
+  const selfId = String(record.id || "").trim();
+  const selfTime = Math.max(
+    Number(record.assignedAtMs) || 0,
+    Number(record.createdAtMs) || 0,
+    parseRenterHistoryDateMs(record.joinDate)
+  );
+  return (Array.isArray(allHistory) ? allHistory : []).some((other) => {
+    if (!other) return false;
+    if (selfId && String(other.id || "").trim() === selfId) return false;
+    if (String(other.status || "").trim().toLowerCase() !== "left") return false;
+    const otherUid = String(resolveRenterRecordUniqueId(other) || "").trim().toLowerCase();
+    if (!otherUid || otherUid !== uid) return false;
+    const otherEndOrStart = Math.max(
+      parseRenterHistoryDateMs(other.endDate),
+      Number(other.assignedAtMs) || 0,
+      Number(other.createdAtMs) || 0,
+      parseRenterHistoryDateMs(other.joinDate)
+    );
+    if (selfTime > 0 && otherEndOrStart > 0 && otherEndOrStart > selfTime) return false;
+    return true;
+  });
+}
+
 function resolveActiveHistoryRecordIdForFlat(existingHistory, flat, nowMs = Date.now()) {
   if (!flat || !flat.id) return `hist_${nowMs}`;
   const explicitId = String(flat.activeHistoryId || flat.historyRecordId || "").trim();
